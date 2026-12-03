@@ -206,6 +206,12 @@
             el('button', { type: 'button', class: 'btn-ink', onclick: () => finish('done') }, 'Done'))),
         scroller);
       document.body.append(overlay);
+      // No text box may have the keyboard while the pad is open: on Android (and Windows) the system's own
+      // pen-to-text starts over a focused text box, draws in blue and takes the pen away from the pad.
+      if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+      try { window.getSelection().removeAllRanges(); } catch {}
+      const penPad = on => { try { const w = window.wellwrite; if (w && w.penPad) w.penPad(on).catch(() => {}); } catch {} };
+      penPad(true);
 
       function setErase(on) { erasing = on; }
       function sync() {
@@ -429,7 +435,7 @@
           else if (!changed && existing) result = null;
           else result = { dataUrl: picture(page), ink: await encode(page) };
         }
-        ro.disconnect();
+        ro.disconnect(); penPad(false);
         scheme.removeEventListener('change', onScheme);
         document.removeEventListener('keydown', onKey, true);
         overlay.remove();

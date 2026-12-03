@@ -279,6 +279,20 @@ public class MainActivity extends ComponentActivity {
         switch (req.optString("op")) {
             case "openUrl": openUrl(req.optString("url")); reply(req, true, true, null); break;
             case "background": moveTaskToBack(true); reply(req, true, true, null); break;
+            case "penPad": {
+                // WellWrite's writing pad is open: keep Android's own pen-to-text (the blue ink and the undo / space /
+                // settings bar) from taking the pen over, and put the keyboard away. Back on when the pad closes.
+                final boolean on = req.optBoolean("on");
+                runOnUiThread(() -> {
+                    if (Build.VERSION.SDK_INT >= 33) web.setAutoHandwritingEnabled(!on);
+                    if (on) {
+                        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                        if (imm != null) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
+                    }
+                });
+                reply(req, true, true, null);
+                break;
+            }
             case "saveFile": saveFile(req); break;
             case "downloadUpdate": {
                 String err = updater.download(req.optString("url"), req.optString("version"), req.optBoolean("auto"), () -> {});

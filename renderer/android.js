@@ -164,6 +164,8 @@
     // Listening keeps going with the screen off: Android shows "Listening" with Pause and Stop.
     listening: o => app('listening', { on: !!o.on, playing: !!o.playing, title: String(o.title || ''), text: String(o.text || '') }),
     onListenControl: fn => on('listen-control', fn),
+    // The writing pad is open: Android's own pen-to-text is held off so it can't take the pen (Android only)
+    penPad: on => app('penPad', { on: !!on }),
     bibleSearch: (translation, query, offset) => engine('bible:search', translation, query, offset),
     wpStatus: () => engine('wp:status'),
     wpConnect: (site, user, password) => engine('wp:connect', site, user, password),

@@ -2,6 +2,13 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.38.3 — Android’s pen-to-text no longer takes over the writing pad
+_4 December 2026_
+
+**Fixed**
+
+- Write by hand on an Android tablet: after a few words the ink turned blue, a bar with undo, space and a settings gear appeared at the bottom, and the writing vanished. That was Android’s own handwriting-to-text taking the pen away from WellWrite, because the note’s text box still had the keyboard behind the pad. Now, while the writing pad is open, Android’s pen-to-text is switched off for WellWrite and no text box has the keyboard, so every stroke is yours, in the colour you chose. It comes back on when you close the pad.
+
 ## 1.38.2 — Rest your hand on the screen while you write
 _4 December 2026_
 

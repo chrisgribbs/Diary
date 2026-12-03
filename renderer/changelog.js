@@ -5,6 +5,12 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.3', date: '2026-12-04', title: 'Android’s pen-to-text no longer takes over the writing pad',
+    fixed: [
+      'Write by hand on an Android tablet: after a few words the ink turned blue, a bar with undo, space and a settings gear appeared at the bottom, and the writing vanished. That was Android’s own handwriting-to-text taking the pen away from WellWrite, because the note’s text box still had the keyboard behind the pad. Now, while the writing pad is open, Android’s pen-to-text is switched off for WellWrite and no text box has the keyboard, so every stroke is yours, in the colour you chose. It comes back on when you close the pad.',
+    ],
+  },
+  {
     v: '1.38.2', date: '2026-12-04', title: 'Rest your hand on the screen while you write',
     fixed: [
       'Palm rejection: when you write with a pen, your hand resting on the screen is ignored. While the pen is on or near the screen (and for a moment after), touches don’t draw, don’t slide the page away, and don’t press buttons; a touch the size of a palm is always ignored. A fingertip still scrolls once the pen is away.',
