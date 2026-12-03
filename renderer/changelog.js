@@ -5,6 +5,17 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.0', date: '2026-12-04', title: 'A Journal for notes, beside your Diary',
+    new: [
+      'Journal: a new tab for today’s notes. Write as many as you like, each in its own category (Prayer, Work, Family…), typed or by hand, or both. Pick the category, then press Type or Write by hand. Tap a category to see only those notes, and use the arrows to look back at other days. Notes are encrypted, synced and searchable like everything else.',
+      'Diary: the tab that was called Journal is now the Diary, a page for each day, and works just as before. Journal notes stay out of its way (Today and swiping go to Diary pages only), and show as “Journal” in the sidebar list.',
+      'Type or Write by hand: at the end of every entry and note there’s now a clear choice of how to add more. Type carries on below whatever is there (even after handwriting), and Write by hand adds a handwritten page at the end. On a computer, one click on handwriting now opens it to change or carry on.',
+    ],
+    improved: [
+      'Shortcuts: Ctrl+1 Diary, Ctrl+2 Journal, Ctrl+3 Bible, Ctrl+4 Week, Ctrl+5 Photos, Ctrl+6 Book. Ctrl+N makes a new note when you’re in the Journal.',
+    ],
+  },
+  {
     v: '1.37.0', date: '2026-11-26', title: 'Handwriting that belongs on the page',
     new: [
       'Write by hand: Add a page. Press Add a page (on the toolbar, or under the last page) to carry on writing on a fresh page, up to 12 pages in one go. A new page is also added by itself when you write near the bottom, and the page moves up after a line near the bottom of the screen, so a long thought keeps flowing.',

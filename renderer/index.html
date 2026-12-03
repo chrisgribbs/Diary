@@ -114,11 +114,12 @@
         <button type="button" class="icon-btn camera-btn" id="cameraTopBtn" aria-label="Take a photo" title="Take a photo for today’s entry"><svg viewBox="0 0 20 20"><path d="M2.5 7a1.5 1.5 0 0 1 1.5-1.5h2.2l1.3-2h5l1.3 2H16A1.5 1.5 0 0 1 17.5 7v8A1.5 1.5 0 0 1 16 16.5H4A1.5 1.5 0 0 1 2.5 15z"/><circle cx="10" cy="10.8" r="3.2"/></svg></button>
         <button type="button" class="show-above" id="showAbove" title="Choose what appears above your journal">Above journal</button>
         <span class="modeswitch">
-          <button type="button" role="tab" data-mode="journal" title="Journal (Ctrl+1)">Journal</button>
-          <button type="button" role="tab" data-mode="bible" title="Bible reading plan (Ctrl+2)">Bible</button>
-          <button type="button" role="tab" data-mode="quote" title="This week’s readings and today’s quote (Ctrl+3)">Week</button>
-          <button type="button" role="tab" data-mode="photos" title="Every photo in your journal (Ctrl+4)">Photos</button>
-          <button type="button" role="tab" data-mode="book" title="Your book (Ctrl+5)" hidden>Book</button>
+          <button type="button" role="tab" data-mode="journal" title="Diary: a page for each day (Ctrl+1)">Diary</button>
+          <button type="button" role="tab" data-mode="notes" title="Journal: today’s notes, in categories, typed or handwritten (Ctrl+2)">Journal</button>
+          <button type="button" role="tab" data-mode="bible" title="Bible reading plan (Ctrl+3)">Bible</button>
+          <button type="button" role="tab" data-mode="quote" title="This week’s readings and today’s quote (Ctrl+4)">Week</button>
+          <button type="button" role="tab" data-mode="photos" title="Every photo in your journal (Ctrl+5)">Photos</button>
+          <button type="button" role="tab" data-mode="book" title="Your book (Ctrl+6)" hidden>Book</button>
         </span>
       </div>
     </div>
@@ -127,6 +128,7 @@
       <article class="sheet" id="sheet" hidden>
         <div class="ribbon" aria-hidden="true"></div>
         <button type="button" class="back-link" id="backLink" hidden></button>
+        <button type="button" class="note-back" id="noteBack" hidden></button>
         <header class="stamp">
           <button class="stamp-day" id="stampDay" title="Change date"></button>
           <div class="stamp-rest">
@@ -148,6 +150,11 @@
         </div>
 
         <div class="body" id="body" contenteditable="true" spellcheck="true" aria-label="Entry" data-placeholder="Begin writing… Type [[ to link to another entry."></div>
+        <div class="add-bar" id="addBar" role="group" aria-label="Add more">
+          <span class="add-label">Add more</span>
+          <button type="button" class="add-type" id="addType" title="Carry on typing at the end"><svg viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="1.5"/><path d="M5.5 8h1M8.5 8h1M11.5 8h1M14.5 8h0M6 12h8"/></svg><span>Type</span></button>
+          <button type="button" class="add-ink" id="addInk" title="Write the next part by hand"><svg viewBox="0 0 20 20"><path d="M4 16l1-3.5L13.5 4 16 6.5 7.5 15z"/><path d="M12 5.5L14.5 8"/></svg><span>Write by hand</span></button>
+        </div>
 
         <section class="connections" id="connections" aria-label="Connected entries" hidden></section>
       </article>
@@ -156,12 +163,14 @@
       <section class="readview" id="bibleView" aria-label="Bible reading plan"></section>
       <section class="readview" id="quoteView" aria-label="Quote of the day"></section>
       <section class="readview" id="photosView" aria-label="Photos"></section>
+      <section class="readview notesview" id="notesView" aria-label="Journal"></section>
       <section class="bookview" id="bookView" aria-label="Your book"></section>
     </div>
 
     <!-- Phones: the main places, along the bottom, with the camera in the middle -->
     <nav class="tabbar" id="tabbar" aria-label="Main">
-      <button type="button" data-mode="journal"><svg viewBox="0 0 20 20"><path d="M5 3h8.5L16 5.5V17H5z"/><path d="M7.5 8h6M7.5 11h6M7.5 14h4"/></svg><span>Journal</span></button>
+      <button type="button" data-mode="journal"><svg viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="14" rx="1.5"/><path d="M3.5 7.5h13M7 2v3M13 2v3"/><path d="M6.5 10.5h7M6.5 13.5h5"/></svg><span>Diary</span></button>
+      <button type="button" data-mode="notes"><svg viewBox="0 0 20 20"><path d="M5 3h8.5L16 5.5V17H5z"/><path d="M7.5 8h6M7.5 11h6M7.5 14h4"/></svg><span>Journal</span></button>
       <button type="button" data-mode="bible"><svg viewBox="0 0 20 20"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H16v12.5H5.5A1.5 1.5 0 0 0 4 17z"/><path d="M4 17a1.5 1.5 0 0 1 1.5-1.5H16V17"/><path d="M10 5.5v6M8 7.5h4"/></svg><span>Bible</span></button>
       <button type="button" class="tab-camera" id="cameraBtn" aria-label="Take a photo for today’s entry"><svg viewBox="0 0 20 20"><path d="M2.5 7a1.5 1.5 0 0 1 1.5-1.5h2.2l1.3-2h5l1.3 2H16A1.5 1.5 0 0 1 17.5 7v8A1.5 1.5 0 0 1 16 16.5H4A1.5 1.5 0 0 1 2.5 15z"/><circle cx="10" cy="10.8" r="3.2"/></svg></button>
       <button type="button" data-mode="quote"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="13" rx="1.5"/><path d="M3 8h14M7 2.5v3M13 2.5v3"/><path d="M7 11.5h2M11 11.5h2M7 14h2"/></svg><span>Week</span></button>

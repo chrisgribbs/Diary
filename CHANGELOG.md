@@ -2,6 +2,19 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.38.0 — A Journal for notes, beside your Diary
+_4 December 2026_
+
+**New**
+
+- Journal: a new tab for today’s notes. Write as many as you like, each in its own category (Prayer, Work, Family…), typed or by hand, or both. Pick the category, then press Type or Write by hand. Tap a category to see only those notes, and use the arrows to look back at other days. Notes are encrypted, synced and searchable like everything else.
+- Diary: the tab that was called Journal is now the Diary, a page for each day, and works just as before. Journal notes stay out of its way (Today and swiping go to Diary pages only), and show as “Journal” in the sidebar list.
+- Type or Write by hand: at the end of every entry and note there’s now a clear choice of how to add more. Type carries on below whatever is there (even after handwriting), and Write by hand adds a handwritten page at the end. On a computer, one click on handwriting now opens it to change or carry on.
+
+**Improved**
+
+- Shortcuts: Ctrl+1 Diary, Ctrl+2 Journal, Ctrl+3 Bible, Ctrl+4 Week, Ctrl+5 Photos, Ctrl+6 Book. Ctrl+N makes a new note when you’re in the Journal.
+
 ## 1.37.0 — Handwriting that belongs on the page
 _26 November 2026_
 

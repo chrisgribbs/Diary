@@ -1,0 +1,171 @@
+'use strict';
+// The Journal tab (today's notes, each in a category, typed or handwritten) beside the Diary (a page for each day),
+// and the Type / Write by hand bar at the end of every entry.
+// Run: xvfb-run -a npx electron --no-sandbox test/notes.e2e.js [shotdir]
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
+process.env.WELLWRITE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wellwrite-notes-'));
+const OUT = path.resolve(process.argv.slice(2).find(a => !a.startsWith('-') && !a.endsWith('.js')) || path.join(os.tmpdir(), 'wellwrite-notes-shots'));
+fs.mkdirSync(OUT, { recursive: true });
+
+const { app } = require('electron');
+app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'wellwrite-profile-')));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const errors = [];
+const { getWindow } = require('../main.js');
+
+app.whenReady().then(async () => {
+  while (!getWindow()) await wait(50);
+  const win = getWindow();
+  win.setSize(1280, 900);
+  win.webContents.on('console-message', e => { const l = e.level ?? e.params?.level; if (l === 'error' || l === 3) errors.push(e.message ?? e.params?.message); });
+  await new Promise(r => win.webContents.once('did-finish-load', r));
+  await wait(400);
+  const js = c => win.webContents.executeJavaScript(`(async () => { ${c} })()`).catch(e => { throw new Error(e.message + '\n  in: ' + c.slice(0, 160)); });
+  const shot = async n => { await wait(400); fs.writeFileSync(path.join(OUT, n + '.png'), (await win.webContents.capturePage()).toPNG()); };
+  const click = sel => js(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const text = sel => js(`const n = document.querySelector(${JSON.stringify(sel)}); return n ? n.textContent.trim() : null`);
+  const write = (x0, y, len, id = 7) => js(`
+    const c = document.querySelector('.ink-canvas'), r = c.getBoundingClientRect();
+    const ev = (t, x, yy, extra = {}) => c.dispatchEvent(new PointerEvent(t, { pointerId: ${id}, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + yy, pressure: 0.6, buttons: t === 'pointerup' ? 0 : 1, ...extra }));
+    ev('pointerdown', ${x0}, ${y});
+    for (let i = 1; i <= 30; i++) ev('pointermove', ${x0} + i * ${len} / 30, ${y} + Math.sin(i / 3) * 8);
+    ev('pointerup', ${x0} + ${len}, ${y});`);
+  const doneInk = () => js(`[...document.querySelectorAll('.ink-pad .btn-ink')].find(b => b.textContent === 'Done').click()`);
+
+  await js(`document.querySelector('#setupPw').value='river-stone'; document.querySelector('#setupPw2').value='river-stone'; document.querySelector('#setupForm').requestSubmit();`);
+  await wait(2500);
+
+  // ---- the tabs: Diary (what was Journal) and the new Journal ----
+  const tabs = await js(`return [...document.querySelectorAll('.modeswitch [data-mode]')].filter(b => !b.hidden).map(b => b.textContent)`);
+  assert.deepEqual(tabs.slice(0, 2), ['Diary', 'Journal']);
+  assert.deepEqual(await js(`return [...document.querySelectorAll('.tabbar [data-mode] span')].map(s => s.textContent)`), ['Diary', 'Journal', 'Bible', 'Week', 'Photos'], 'phone tabs');
+
+  // A Diary entry for today, so we can check notes stay out of the Diary's way
+  await click('#newBtn'); await wait(300);
+  await js(`body.focus(); exec('insertText', 'A diary page for today.'); await saveNow();`);
+  const diaryId = await js(`return state.current.id`);
+  assert.equal(await text('#topTitle'), 'Diary');
+
+  // ---- the Journal: today, nothing yet ----
+  await click('.modeswitch [data-mode="notes"]'); await wait(300);
+  assert.equal(await text('.nv-date'), 'Today');
+  assert.match(await text('.nv-empty'), /Nothing yet today/);
+  await shot('n1-journal-empty');
+
+  // a category for the new note, made from the picker
+  await click('.nv-cat'); await wait(200);
+  await js(`const i = document.querySelector('.pop .pop-search, .popover .pop-search') || document.querySelector('.pop-search'); i.value = 'Prayer'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));`);
+  await wait(500);
+  assert.match(await text('.nv-cat'), /Prayer/, 'new notes go in Prayer');
+
+  // ---- a typed note ----
+  await click('#noteType'); await wait(300);
+  assert.equal(await js(`return state.mode === 'journal' && state.current.kind === 'note'`), true, 'a note open in the editor');
+  assert.equal(await text('#topTitle'), 'Journal', 'still the Journal tab');
+  assert.equal(await js(`return document.querySelector('.modeswitch [data-mode="notes"]').classList.contains('on')`), true);
+  assert.equal(await js(`return titleIn.value`), '', 'no date for a title: it is optional');
+  assert.equal(await js(`return document.querySelector('#noteBack').hidden`), false, 'a way back to the Journal');
+  assert.match(await text('#catPill'), /Prayer/);
+  await js(`body.focus(); exec('insertText', 'Thank you for the rain this morning, and for Sam’s good news.'); await saveNow();`);
+  await shot('n2-typed-note');
+
+  // add handwriting after the typing, from the bar at the end
+  assert.equal(await js(`return !document.querySelector('#addBar').hidden && getComputedStyle(document.querySelector('#addBar')).display !== 'none'`), true, 'Type / Write by hand bar');
+  await click('#addInk'); await wait(400);
+  for (let i = 0; i < 3; i++) await write(90, 120 + i * 52, 380);
+  await doneInk(); await wait(600);
+  assert.equal(await js(`const h = body.innerHTML; return h.indexOf('rain') >= 0 && h.indexOf('rain') < h.indexOf('<img') && body.lastElementChild.tagName === 'P'`), true, 'handwriting went after the typing, with a line below it');
+  assert.equal(await text('#addBar .add-label'), 'Add more');
+  // and type again below it
+  await click('#addType'); await wait(200);
+  await js(`exec('insertText', 'Later: still grateful.'); await saveNow();`);
+  assert.equal(await js(`return body.lastElementChild.textContent`), 'Later: still grateful.', 'typing carries on below the handwriting');
+  assert.equal(await js(`return document.querySelector('#addType').classList.contains('on')`), true, 'Type is lit while typing');
+  await shot('n3-typed-then-hand');
+
+  // back to the Journal: the note is a card
+  await click('#noteBack'); await wait(500);
+  assert.equal(await js(`return state.mode`), 'notes');
+  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 1);
+  await wait(300);
+  assert.match(await text('.nv-card'), /Prayer/);
+  assert.match(await text('.nv-card'), /rain this morning/);
+  assert.equal(await js(`return !!document.querySelector('.nv-card .nv-ink')`), true, 'the handwriting shows on the card');
+
+  // ---- a handwritten note in another category ----
+  await click('.nv-cat'); await wait(200);
+  await js(`const i = document.querySelector('.pop-search'); i.value = 'Work'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));`);
+  await wait(500);
+  await click('#noteInk'); await wait(400);
+  assert.equal(await js(`return !!document.querySelector('.ink-pad .ink-canvas')`), true, 'the pad opens straight away');
+  await write(90, 120, 420, 8); await write(90, 172, 300, 9);
+  await doneInk(); await wait(600);
+  assert.equal(await js(`return state.current.kind === 'note' && !!body.querySelector('img[data-ink]')`), true);
+  await js(`await saveNow()`);
+  await click('#noteBack'); await wait(600);
+  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 2);
+  assert.equal(await js(`return document.querySelectorAll('.nv-chip').length`), 3, 'All, Prayer, Work');
+  await shot('n4-journal-two-notes');
+
+  // a handwritten note started and cancelled leaves nothing behind
+  await click('#noteInk'); await wait(400);
+  await js(`[...document.querySelectorAll('.ink-pad button')].find(b => b.textContent === 'Cancel').click()`); await wait(500);
+  assert.equal(await js(`return state.mode`), 'notes', 'back to the list');
+  assert.equal(await js(`return state.metas.filter(m => m.kind === 'note').length`), 2);
+
+  // filter by category
+  await js(`[...document.querySelectorAll('.nv-chip')].find(b => b.textContent.includes('Work')).click()`); await wait(300);
+  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 1, 'only Work');
+  assert.match(await text('.nv-cat'), /Work/, 'new notes go in the category you are looking at');
+  await js(`[...document.querySelectorAll('.nv-chip')].find(b => b.textContent.startsWith('All')).click()`); await wait(300);
+
+  // ---- the Diary leaves the notes alone ----
+  await click('.modeswitch [data-mode="journal"]'); await wait(500);
+  assert.equal(await js(`return state.current && state.current.id`), diaryId, 'the Diary opens on its own page for today');
+  assert.equal(await text('#topTitle'), 'Diary');
+  assert.equal(await js(`return document.querySelector('#noteBack').hidden && !document.querySelector('#sheet').classList.contains('is-note')`), true);
+  assert.match(await js(`return [...document.querySelectorAll('#list .item')].map(i => i.textContent).join(' | ')`), /Journal/, 'notes are marked in the sidebar list');
+
+  // ---- the day before, a note there, and back to today ----
+  await click('.modeswitch [data-mode="notes"]'); await wait(300);
+  await js(`document.querySelector('.nv-step').click()`); await wait(300);
+  assert.notEqual(await text('.nv-date'), 'Today');
+  assert.match(await text('.nv-empty'), /No notes on this day/);
+  await click('#noteType'); await wait(300);
+  await js(`body.focus(); exec('insertText', 'Remembered this yesterday.'); await saveNow();`);
+  assert.equal(await js(`return state.current.date < todayISO()`), true, 'the note is dated the day you were looking at');
+  await click('#noteBack'); await wait(400);
+  assert.notEqual(await text('.nv-date'), 'Today', 'back to that day');
+  await js(`document.querySelector('.nv-today').click()`); await wait(300);
+  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 2, 'today has its own two');
+
+  // ---- delete a note: back to its day ----
+  await js(`document.querySelectorAll('.nv-card')[0].click()`); await wait(400);
+  await js(`document.querySelector('#deleteBtn').click()`); await wait(300);
+  await js(`[...document.querySelectorAll('#dlg button')].find(b => /Delete note/.test(b.textContent)).click()`); await wait(600);
+  assert.equal(await js(`return state.mode`), 'notes');
+  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 1);
+
+  // ---- the notes stay notes after locking and unlocking ----
+  await js(`lockNow()`); await wait(600);
+  await js(`document.querySelector('#unlockPw').value = 'river-stone'; document.querySelector('#unlockForm').requestSubmit();`); await wait(2000);
+  assert.equal(await js(`return state.metas.filter(m => m.kind === 'note').length`), 2, 'still two notes (one today, one yesterday)');
+
+  // ---- phone size ----
+  win.setMinimumSize(300, 500); win.setContentSize(380, 800); await wait(800);
+  assert.ok(Math.abs(await js(`return innerWidth`) - 380) <= 2, 'phone width');
+  assert.equal(await js(`return getComputedStyle(document.querySelector('#tabbar')).display !== 'none'`), true, 'the phone tab bar shows');
+  const tabFit = await js(`return [...document.querySelectorAll('#tabbar button')].map(b => { const r = b.getBoundingClientRect(), s = b.querySelector('span'); return { w: Math.round(r.width), fits: !s || s.scrollWidth <= s.clientWidth + 1, right: r.right }; })`);
+  assert.ok(tabFit.every(t => t.fits && t.right <= 381), 'every tab label fits: ' + JSON.stringify(tabFit));
+  await click('.tabbar [data-mode="notes"]'); await wait(500);
+  const over = await js(`return [...document.querySelectorAll('.nv-wrap *')].filter(n => n.getBoundingClientRect().right > innerWidth + 1).length`);
+  assert.equal(over, 0, 'nothing off the side on a phone');
+  await shot('n5-phone-journal');
+  await js(`document.querySelector('.nv-card').click()`); await wait(500);
+  await shot('n6-phone-note');
+
+  const real = errors.filter(e => !/Autofill|dbus|DevTools|favicon/i.test(e || ''));
+  assert.deepEqual(real, [], 'no errors in the page');
+  console.log('notes e2e passed; screenshots in', OUT);
+  app.exit(0);
+}).catch(e => { console.error(e); app.exit(1); });

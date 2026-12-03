@@ -476,11 +476,12 @@ function renderList() {
 /** One entry in a list: date, title (with its category's colour), opening words, time, photos, tags and links. */
 function entryItem(m, onOpen) {
   const title = el('div', { class: 'item-title' });
-  title.innerHTML = highlight(m.title || dateTitle(m.date));
+  title.innerHTML = highlight(m.title || (m.kind === 'note' ? noteName(m) : dateTitle(m.date)));
   const cat = catById(m.category);
   if (cat) title.prepend(el('span', { class: 'dot', style: `background:${cat.color}`, title: catPath(cat) }));
   const ex = el('div', { class: 'item-ex' }); ex.innerHTML = excerpt(m);
   const meta = el('div', { class: 'item-meta' });
+  if (m.kind === 'note') meta.append(el('span', { class: 'note-mark', title: 'A note in the Journal tab' }, 'Journal'));
   if (m.time) meta.append(el('span', {}, m.time));
   if (m.images) { const s = el('span'); s.innerHTML = ICON.photo + ' ' + m.images; meta.append(s); }
   if (m.ink) { const s = el('span', { title: 'Handwritten pages' }); s.innerHTML = ICON.pen + ' ' + m.ink; meta.append(s); }
@@ -752,8 +753,9 @@ async function openEntry(id, { via, keepMode } = {}) {
   try { e = await api.get(id); } catch (x) { toast('This entry could not be opened: ' + x.message); return; }
   if (via === 'link' && from) state.trail.push(from);
   else if (via !== 'back') state.trail = [];
-  state.current = { id: e.id, date: e.date, time: e.time, title: e.title, tags: [...e.tags], category: e.category || '', saved: true };
-  titleIn.value = e.title || dateTitle(e.date); requestAnimationFrame(fitTitle);
+  state.current = { id: e.id, date: e.date, time: e.time, title: e.title, tags: [...e.tags], category: e.category || '', kind: e.kind === 'note' ? 'note' : '', saved: true };
+  titleIn.value = e.title || (e.kind === 'note' ? '' : dateTitle(e.date)); requestAnimationFrame(fitTitle);
+  renderNoteBits();
   body.innerHTML = clean(e.html);
   body.querySelectorAll('img[data-ink]').forEach(img => window.WellWriteInk.refresh(img));   // handwriting sits on the page itself
   decorateLinks();
@@ -771,9 +773,10 @@ async function openEntry(id, { via, keepMode } = {}) {
 const byWhen = (a, b) => (a.date + ' ' + (a.time || '')).localeCompare(b.date + ' ' + (b.time || '')) || String(a.created || '').localeCompare(String(b.created || ''));
 /** The entry before (-1) or after (+1) the one open, in date order; after the newest, today's page. */
 function entryBeside(step) {
-  const list = [...state.metas].sort(byWhen);
   const cur = state.current;
   if (!cur) return null;
+  // The Diary's pages one after another, or a day's Journal notes one after another
+  const list = [...state.metas].filter(m => (isNote(cur) ? m.kind === 'note' && m.date === cur.date : m.kind !== 'note')).sort(byWhen);
   let i = list.findIndex(m => m.id === cur.id);
   if (i < 0) {   // a new, unsaved entry: where its date would be
     i = list.findIndex(m => byWhen(m, cur) > 0);
@@ -781,12 +784,12 @@ function entryBeside(step) {
   }
   const to = list[i + step];
   if (to) return { id: to.id };
-  if (step > 0 && cur.date < todayISO()) return { today: true };
+  if (step > 0 && cur.date < todayISO() && !isNote(cur)) return { today: true };
   return null;
 }
 /** Today: its latest entry, or a fresh page. */
 async function goToday() {
-  const today = [...state.metas].filter(m => m.date === todayISO()).sort(byWhen).pop();
+  const today = [...state.metas].filter(m => m.date === todayISO() && m.kind !== 'note').sort(byWhen).pop();
   if (today) await openEntry(today.id); else await newEntry(todayISO());
 }
 async function swipeTo(step) {
@@ -825,12 +828,14 @@ async function swipeTo(step) {
   area.addEventListener('touchcancel', () => { touch = null; $('#sheet').style.transform = ''; });
 })();
 
-async function newEntry(date = todayISO()) {
-  if (state.mode !== 'journal') setMode('journal');
+async function newEntry(date = todayISO(), { note = false, category } = {}) {
   await saveNow();
-  state.current = { id: crypto.randomUUID(), date, time: date === todayISO() ? nowTime() : '', title: '', tags: [], category: catById(state.category) ? state.category : '', saved: false };
+  if (state.mode !== 'journal') setMode('journal');
+  const cat = category !== undefined ? category : (catById(state.category) ? state.category : '');
+  state.current = { id: crypto.randomUUID(), date, time: date === todayISO() || note ? nowTime() : '', title: '', tags: [], category: catById(cat) ? cat : '', kind: note ? 'note' : '', saved: false };
   state.trail = [];
-  titleIn.value = dateTitle(date); requestAnimationFrame(fitTitle); body.innerHTML = '';
+  titleIn.value = note ? '' : dateTitle(date); requestAnimationFrame(fitTitle); body.innerHTML = '';
+  renderNoteBits();
   renderStamp(); renderChips(); renderCategoryPill(); showSheet(); updateCounts(); renderConnections(); renderBackLink(); renderQuoteSlot();
   $('#saveState').textContent = 'Not saved yet';
   document.querySelectorAll('#list .item.active').forEach(n => n.classList.remove('active'));
@@ -859,7 +864,7 @@ function saveNow() {
   if (!c.saved && isBlank()) { state.dirty = false; return saving; }
   state.dirty = false;
   const snap = {
-    id: c.id, date: c.date, time: c.time, title: titleIn.value.trim(), tags: c.tags, category: c.category,
+    id: c.id, date: c.date, time: c.time, title: titleIn.value.trim(), tags: c.tags, category: c.category, kind: c.kind || '',
     html: clean(body.innerHTML), text: body.innerText,
   };
   saving = saving.then(() => api.save(snap)).then(meta => {
@@ -1090,12 +1095,14 @@ async function postToWordPress() {
 
 $('#deleteBtn').onclick = async () => {
   const c = state.current; if (!c) return;
-  const ok = await confirmDialog({ title: 'Delete this entry?', text: 'It will be removed from your journal for good. Backups you have already saved keep their copy.', ok: 'Delete entry', danger: true });
+  const what = isNote(c) ? 'note' : 'entry';
+  const ok = await confirmDialog({ title: `Delete this ${what}?`, text: 'It will be removed from your journal for good. Backups you have already saved keep their copy.', ok: `Delete ${what}`, danger: true });
   if (!ok) return;
   clearTimeout(saveTimer); state.dirty = false;
   await saving;
   if (c.saved) { try { await api.remove(c.id); } catch (x) { toast(x.message); return; } }
   state.metas = state.metas.filter(m => m.id !== c.id);
+  if (isNote(c)) { state.current = null; renderSidebar(); state.notesDay = c.date; setMode('notes'); toast('Note deleted'); return; }
   showEmpty(); renderSidebar(); toast('Entry deleted');
 };
 
@@ -2784,28 +2791,48 @@ $('#foldBtn').addEventListener('click', toggleFold);
 
 function setMode(mode) {
   if (mode === 'journal') requestAnimationFrame(() => fitTitle());
-  if (!['journal', 'bible', 'quote', 'photos', 'book'].includes(mode) || (mode === 'book' && !bookAvailable())) mode = 'journal';
+  if (!['journal', 'notes', 'bible', 'quote', 'photos', 'book'].includes(mode) || (mode === 'book' && !bookAvailable())) mode = 'journal';
   if (state.mode === 'book' && mode !== 'book' && typeof bookFlush === 'function') bookFlush();
   if (state.mode === 'journal' && mode !== 'journal') saveNow();
   state.mode = mode;
   try { localStorage.setItem('mode', mode); } catch {}
   $('#page').dataset.mode = mode;
-  $('#topTitle').textContent = { journal: 'Journal', bible: 'Bible', quote: 'This week', photos: 'Photos', book: 'Book' }[mode];
-  for (const b of document.querySelectorAll('.modeswitch [data-mode], .tabbar [data-mode]')) {
-    const on = b.dataset.mode === mode;
-    b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on));
-  }
-  $('#showAbove').hidden = mode !== 'journal';
+  markTabs();
+  $('#showAbove').hidden = mode !== 'journal' || isNote();
   applyFold();
   closePopover();
   if (mode === 'bible') renderBibleView();
   else if (mode === 'quote') renderQuoteView();
   else if (mode === 'photos') renderPhotosView();
   else if (mode === 'book') renderBookView();
+  else if (mode === 'notes') renderNotesView();
   else if (state.current) renderQuoteSlot(); else showEmpty();
   $('#sheetScroll').scrollTop = 0;
 }
-for (const b of document.querySelectorAll('.modeswitch [data-mode], .tabbar [data-mode]')) b.addEventListener('click', () => { closeDrawer(); if (b.dataset.mode === state.mode && b.closest('.tabbar')) { $('#sheetScroll').scrollTo({ top: 0, behavior: 'smooth' }); return; } setMode(b.dataset.mode); });
+/** Is the page open a Journal note (rather than a Diary entry)? */
+const isNote = (c = state.current) => !!(c && c.kind === 'note');
+/** The tab that's lit: a Journal note open in the editor belongs to the Journal tab. */
+const shownTab = () => (state.mode === 'journal' && isNote() ? 'notes' : state.mode);
+function markTabs() {
+  const tab = shownTab();
+  $('#topTitle').textContent = { journal: 'Diary', notes: 'Journal', bible: 'Bible', quote: 'This week', photos: 'Photos', book: 'Book' }[tab];
+  for (const b of document.querySelectorAll('.modeswitch [data-mode], .tabbar [data-mode]')) {
+    const on = b.dataset.mode === tab;
+    b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on));
+  }
+  $('#page').dataset.tab = tab;
+}
+/** A tab: the Diary opens on its own pages (not a Journal note that was open), the Journal on its list of notes. */
+async function goTab(mode) {
+  if (mode === 'journal' && (isNote() || (!state.current && state.mode === 'notes'))) { await saveNow(); setMode('journal'); await goToday(); return; }
+  if (mode === 'notes' && state.mode === 'journal' && isNote()) await saveNow();
+  setMode(mode);
+}
+for (const b of document.querySelectorAll('.modeswitch [data-mode], .tabbar [data-mode]')) b.addEventListener('click', () => {
+  closeDrawer();
+  if (b.dataset.mode === shownTab() && b.closest('.tabbar') && !(b.dataset.mode === 'notes' && state.mode === 'journal')) { $('#sheetScroll').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  goTab(b.dataset.mode);
+});
 
 $('#showAbove').addEventListener('click', () => {
   showPopover($('#showAbove').getBoundingClientRect(), pop => {
@@ -3614,8 +3641,9 @@ body.addEventListener('dblclick', e => {
 });
 // On a touch screen a tap on a photo opens it (with Delete), instead of putting the cursor there and the keyboard up.
 body.addEventListener('pointerdown', e => { if (TOUCH && e.target.tagName === 'IMG' && e.pointerType !== 'mouse') e.preventDefault(); });
+body.addEventListener('mouseover', e => { if (e.target.tagName === 'IMG' && e.target.hasAttribute('data-ink')) e.target.title = 'Handwriting: click to carry on writing or change it'; });
 body.addEventListener('click', e => {
-  if (TOUCH && e.target.tagName === 'IMG' && e.target.hasAttribute('data-ink')) { e.preventDefault(); getSelection().removeAllRanges(); handwrite(e.target); return; }
+  if (e.target.tagName === 'IMG' && e.target.hasAttribute('data-ink') && !e.shiftKey) { e.preventDefault(); getSelection().removeAllRanges(); handwrite(e.target); return; }
   if (TOUCH && e.target.tagName === 'IMG') { e.preventDefault(); getSelection().removeAllRanges(); showPhoto({ src: e.target.src, img: e.target }); }
 });
 
@@ -3713,7 +3741,7 @@ async function handwrite(img = null) {
     let r;
     try { r = await window.WellWriteInk.open(img ? img.getAttribute('data-ink') : null, { title: titleIn.value || dateTitle(state.current.date) }); }
     catch (x) { toast(x.message); return; }
-    if (!r) return;
+    if (!r) { if (isNote() && !state.current.saved && isBlank()) { state.current = null; setMode('notes'); } return; }
     if (r === 'delete') {
       if (!img || !body.contains(img)) return;
       const parent = img.parentElement; img.remove();
@@ -3727,9 +3755,174 @@ async function handwrite(img = null) {
       if (range) { sel.removeAllRanges(); sel.addRange(range); }
       else { const end = document.createRange(); end.selectNodeContents(body); end.collapse(false); sel.removeAllRanges(); sel.addRange(end); }
       exec('insertHTML', `<img src="${r.dataUrl}" data-ink="${r.ink}" alt="Handwritten page"><p><br></p>`);
+      if (!TOUCH) toast('Handwriting added. Type below it, or press Write by hand again.');
     }
-    updateCounts();
+    updateCounts(); showAddBar();
   } finally { handwriting = false; }
+}
+
+/* ---------- Type or write by hand: always shown at the end of an entry, so it's clear how to add more and in which form ---------- */
+function showAddBar() {
+  const bar = $('#addBar'); if (!bar || !state.current) return;
+  const empty = !body.innerText.trim() && !body.querySelector('img');
+  bar.classList.toggle('first', empty);
+  bar.querySelector('.add-label').textContent = empty ? (isNote() ? 'Start your note' : 'Start writing') : 'Add more';
+  const last = body.lastElementChild, inkLast = last && (last.matches('img[data-ink]') || (last.querySelector && last.querySelector('img[data-ink]') && !last.textContent.trim()) || (last.previousElementSibling && last.previousElementSibling.matches && last.previousElementSibling.matches('img[data-ink]') && !last.textContent.trim()));
+  // which way you're writing now is lit, so moving between them is clear
+  const typingNow = document.activeElement === body;
+  $('#addType').classList.toggle('on', typingNow);
+  $('#addInk').classList.toggle('after-ink', !!inkLast && !typingNow);
+}
+$('#addType').addEventListener('mousedown', e => e.preventDefault());
+$('#addType').addEventListener('click', () => {
+  caretToEnd();
+  const last = body.lastElementChild;
+  if (last && (last.tagName === 'IMG' || last.querySelector('img')) ) { exec('insertHTML', '<p><br></p>'); }
+  showAddBar();
+  body.scrollIntoView({ block: 'end', behavior: 'smooth' });
+});
+$('#addInk').addEventListener('click', () => { caretToEnd(); handwrite(); });
+body.addEventListener('focus', showAddBar);
+body.addEventListener('blur', () => setTimeout(showAddBar, 50));
+body.addEventListener('input', () => { if ($('#addBar').classList.contains('first')) showAddBar(); });
+
+/* ---------- the Journal tab: today's notes, each in a category, typed or handwritten ---------- */
+/** A note with no title is called by its first words. */
+function noteName(m) {
+  const t = String(m.text || '').replace(/\s+/g, ' ').trim();
+  if (t) return t.length > 60 ? t.slice(0, 58).replace(/\s+\S*$/, '') + '…' : t;
+  return m.ink ? 'Handwritten note' : m.images ? 'Photo note' : 'Note';
+}
+/** Things only a note shows: the way back to the Journal; no "above your journal" card; title optional. */
+function renderNoteBits() {
+  const note = isNote();
+  $('#sheet').classList.toggle('is-note', note);
+  const back = $('#noteBack');
+  back.hidden = !note;
+  if (note) {
+    const c = state.current;
+    back.replaceChildren(el('span', { class: 'chev', 'aria-hidden': 'true' }, '‹'), el('b', {}, 'Journal'), ` · ${c.date === todayISO() ? 'Today' : fmt(c.date, { weekday: 'long', day: 'numeric', month: 'long' })}`);
+  }
+  titleIn.placeholder = note ? 'Title (optional)' : 'Title';
+  $('#deleteBtn').textContent = note ? 'Delete note' : 'Delete entry';
+  $('#showAbove').hidden = state.mode !== 'journal' || note;
+  markTabs();
+  showAddBar();
+}
+$('#noteBack').addEventListener('click', () => { if (state.current) state.notesDay = state.current.date; goTab('notes'); });
+
+const iconSpan = svg => { const x = el('span', { class: 'nv-ic', 'aria-hidden': 'true' }); x.innerHTML = svg; return x; };
+/** A new note on the Journal's day (today unless you're looking back), in the chosen category; typed, or by hand. */
+async function newNote({ hand = false } = {}) {
+  const day = state.notesDay || todayISO();
+  await newEntry(day, { note: true, category: state.notesCat && state.notesCat !== '-' ? state.notesCat : (state.noteCat || '') });
+  if (hand) handwrite(); else body.focus();
+}
+
+const noteCache = new Map();   // id → { updated, html } for the cards
+async function noteHtml(m) {
+  const k = noteCache.get(m.id);
+  if (k && k.updated === m.updated) return k.html;
+  let html = '';
+  try { html = (await api.get(m.id)).html || ''; } catch {}
+  noteCache.set(m.id, { updated: m.updated, html });
+  return html;
+}
+
+function pickNoteCategory(anchor, current, onPick) {
+  showPopover(anchor.getBoundingClientRect(), pop => {
+    pop.classList.add('menu');
+    const opt = (cat, label, sub) => el('button', { type: 'button', class: 'menu-item' + (sub ? ' sub' : '') + ((cat ? cat.id : '') === (current || '') ? ' on' : ''),
+      onclick: () => { closePopover(); onPick(cat ? cat.id : ''); } }, el('span', { class: 'dot', style: cat ? `background:${cat.color}` : '' }), label);
+    const box = el('div', { class: 'menu-scroll' }, opt(null, 'No category'));
+    for (const top of topCats()) { box.append(opt(top, top.name)); for (const sub of subCats(top.id)) box.append(opt(sub, sub.name, true)); }
+    const input = el('input', { class: 'pop-search', placeholder: state.categories.length ? 'New category, or Work / Meetings' : 'Name your first category', maxlength: '80', 'aria-label': 'New category' });
+    input.addEventListener('keydown', async e => {
+      if (e.key !== 'Enter' || !input.value.trim()) return;
+      e.preventDefault();
+      const cat = await createCategoryFromText(input.value);
+      closePopover(); if (cat) onPick(cat.id);
+    });
+    pop.append(box, el('hr'), input);
+  });
+}
+
+async function renderNotesView() {
+  const v = $('#notesView'); if (!v) return;
+  const day = state.notesDay || (state.notesDay = todayISO());
+  const today = todayISO();
+  const filter = state.notesCat || '';   // '' every note, '-' no category, or a category id (with its subcategories)
+  const inCat = m => (filter === '' ? true : filter === '-' ? !catById(m.category) : m.category === filter || (catById(m.category) && catById(m.category).parent === filter));
+  const all = state.metas.filter(m => m.kind === 'note' && m.date === day).sort((a, b) => byWhen(b, a));
+  const notes = all.filter(inCat);
+  const step = async n => { const d = dateOf(day); d.setDate(d.getDate() + n); state.notesDay = isoOf(d); renderNotesView(); };
+
+  const head = el('header', { class: 'nv-head' },
+    el('button', { type: 'button', class: 'icon-btn nv-step', 'aria-label': 'The day before', title: 'The day before', onclick: () => step(-1) }, '‹'),
+    el('div', { class: 'nv-day' },
+      el('div', { class: 'nv-date' }, day === today ? 'Today' : fmt(day, { weekday: 'long' })),
+      el('div', { class: 'nv-sub' }, fmt(day, { weekday: day === today ? 'long' : undefined, day: 'numeric', month: 'long', year: 'numeric' }))),
+    el('button', { type: 'button', class: 'icon-btn nv-step', 'aria-label': 'The day after', title: 'The day after', disabled: day >= today ? '' : null, onclick: () => step(1) }, '›'),
+    day !== today ? el('button', { type: 'button', class: 'btn-plain nv-today', onclick: () => { state.notesDay = today; renderNotesView(); } }, 'Today') : null);
+
+  // Categories: every one this day's notes use, plus the one you're writing in
+  const used = new Map();
+  for (const m of all) { const c = catById(m.category); const k = c ? c.id : '-'; used.set(k, (used.get(k) || 0) + 1); }
+  const chip = (id, label, color, n) => el('button', { type: 'button', class: 'nv-chip' + (filter === id ? ' on' : ''), onclick: () => { state.notesCat = filter === id ? '' : id; renderNotesView(); } },
+    color ? el('span', { class: 'dot', style: `background:${color}` }) : null, label, n ? el('b', {}, String(n)) : null);
+  const chips = el('div', { class: 'nv-chips', role: 'group', 'aria-label': 'Show notes in a category' }, chip('', 'All', '', all.length));
+  for (const [id, n] of used) { if (id === '-') continue; const c = catById(id); chips.append(chip(id, catPath(c), c.color, n)); }
+  if (used.has('-') && used.size > 1) chips.append(chip('-', 'No category', '', used.get('-')));
+  if (filter && filter !== '-' && !used.has(filter) && catById(filter)) chips.append(chip(filter, catPath(catById(filter)), catById(filter).color, 0));
+
+  // Writing a new note
+  const writeCat = filter && filter !== '-' ? filter : (catById(state.noteCat) ? state.noteCat : '');
+  const wc = catById(writeCat);
+  const catBtn = el('button', { type: 'button', class: 'nv-cat' + (wc ? '' : ' is-empty'), title: 'The category for a new note' },
+    el('span', { class: 'dot', style: wc ? `background:${wc.color}` : '' }), wc ? catPath(wc) : 'Choose a category');
+  catBtn.addEventListener('click', () => pickNoteCategory(catBtn, writeCat, id => { state.noteCat = id; if (filter && filter !== '-') state.notesCat = id || ''; renderNotesView(); }));
+  const compose = el('div', { class: 'nv-new' },
+    el('div', { class: 'nv-new-top' }, el('span', { class: 'nv-new-label' }, day === today ? 'New note' : 'New note on this day'), catBtn),
+    el('div', { class: 'nv-new-btns' },
+      el('button', { type: 'button', class: 'nv-big', id: 'noteType', onclick: () => newNote() },
+        iconSpan('<svg viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="1.5"/><path d="M5.5 8h1M8.5 8h1M11.5 8h1M6 12h8"/></svg>'), el('span', {}, 'Type')),
+      el('button', { type: 'button', class: 'nv-big', id: 'noteInk', onclick: () => newNote({ hand: true }) },
+        iconSpan('<svg viewBox="0 0 20 20"><path d="M4 16l1-3.5L13.5 4 16 6.5 7.5 15z"/><path d="M12 5.5L14.5 8"/></svg>'), el('span', {}, 'Write by hand'))));
+
+  const list = el('div', { class: 'nv-list' });
+  if (!notes.length) {
+    list.append(el('p', { class: 'nv-empty' }, all.length ? 'No notes in this category on this day.'
+      : day === today ? 'Nothing yet today. Jot a thought, a prayer, a plan: each note can have its own category.' : 'No notes on this day.'));
+  }
+  for (const m of notes) {
+    const c = catById(m.category);
+    const card = el('button', { type: 'button', class: 'nv-card', 'data-id': m.id, style: c ? `--cat:${c.color}` : '', onclick: () => openNote(m.id) },
+      el('div', { class: 'nv-card-top' },
+        c ? el('span', { class: 'nv-card-cat' }, el('span', { class: 'dot', style: `background:${c.color}` }), catPath(c)) : el('span', { class: 'nv-card-cat none' }, 'No category'),
+        el('span', { class: 'nv-time' }, m.time || '')),
+      m.title ? el('div', { class: 'nv-card-title' }, m.title) : null,
+      el('div', { class: 'nv-card-body' }));
+    list.append(card);
+    noteHtml(m).then(html => {
+      const b = card.querySelector('.nv-card-body');
+      const doc = new DOMParser().parseFromString(clean(html), 'text/html');
+      const ink = doc.querySelector('img[data-ink]');
+      const text = (m.text || '').replace(/\s+/g, ' ').trim();
+      if (text) b.append(el('p', {}, text.length > 320 ? text.slice(0, 318).replace(/\s+\S*$/, '') + '…' : text));
+      if (ink) b.append(el('img', { class: 'nv-ink', src: ink.getAttribute('src'), alt: 'Handwritten' }));
+      if (!text && !ink) b.append(el('p', { class: 'nv-muted' }, m.images ? 'Photos' : 'Empty note'));
+      const bits = [];
+      if (m.ink) bits.push(m.ink === 1 ? 'handwritten' : `${m.ink} handwritten pages`);
+      if (m.images) bits.push(m.images === 1 ? '1 photo' : `${m.images} photos`);
+      if (bits.length) b.append(el('div', { class: 'nv-bits' }, bits.join(' · ')));
+    });
+  }
+  v.replaceChildren(el('div', { class: 'nv-wrap' }, head, compose, all.length ? chips : null, list));
+}
+async function openNote(id) {
+  await openEntry(id, { keepMode: true });
+  setMode('journal');
+  renderNoteBits();
 }
 
 /* ---------- a photo journal: the camera, photos from the gallery, and every photo in one place ---------- */
@@ -4537,6 +4730,7 @@ api.onSyncChanged(async r => {
   if (r.categories) { try { state.categories = await api.getCategories(); } catch {} }
   if (r.quotes) { try { state.quotes = await api.getQuotes(); refreshQuote(); if ($('#dlg').open && $('#dlg .q-summary')) manageQuotes(); } catch {} }
   if (r.book && state.mode === 'book' && typeof bookOnSync === 'function') bookOnSync();
+  if (state.mode === 'notes') renderNotesView();
   // Bible study settings open while the key arrives (or is removed) from another device: show it now.
   if (r.study && $('#dlg').open && $('#studySettings') && !($('#studySettings input[type=password]') || {}).value) {
     try { renderStudySettings($('#studySettings'), () => openSettings('study')); } catch {}
@@ -4722,14 +4916,14 @@ document.addEventListener('keydown', e => {
   if (!state.unlocked) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-    if (k === 'n') { e.preventDefault(); newEntry(state.selectedDay || todayISO()); }
+    if (k === 'n') { e.preventDefault(); if (shownTab() === 'notes') newNote(); else newEntry(state.selectedDay || todayISO()); }
     else if (k === 'l') { e.preventDefault(); lockNow(); }
     else if (k === 'f') { e.preventDefault(); if ($('#app').classList.contains('side-folded')) toggleFold(); $('#search').focus(); $('#search').select(); }
     else if (k === 's') { e.preventDefault(); state.dirty = true; saveNow().then(() => toast('Saved')); }
     else if (k === 'k' && body.contains(document.activeElement)) { e.preventDefault(); insertLink(); }
     else if (k === ',') { e.preventDefault(); openSettings(); }
-    else if (k === '1' || k === '2' || k === '3' || k === '4') { e.preventDefault(); setMode(['journal', 'bible', 'quote', 'photos'][+k - 1]); }
-    else if (k === '5' && bookAvailable()) { e.preventDefault(); setMode('book'); }
+    else if (k >= '1' && k <= '5' && k.length === 1) { e.preventDefault(); goTab(['journal', 'notes', 'bible', 'quote', 'photos'][+k - 1]); }
+    else if (k === '6' && bookAvailable()) { e.preventDefault(); setMode('book'); }
     else if (k === '\\' && state.mode === 'book') { e.preventDefault(); toggleFold(); }
   }
   if (e.key === 'Escape' && !$('#lightbox').hidden) hidePhoto();
@@ -4788,7 +4982,7 @@ api.onLock(() => lockNow({ auto: true }));
 function closeDrawer() { document.body.classList.remove('drawer-open'); }
 
 // ---------- phones: the top bar, the ⋯ menu, the keyboard and the Back button ----------
-$('#newTopBtn').addEventListener('click', () => newEntry(todayISO()));
+$('#newTopBtn').addEventListener('click', () => (shownTab() === 'notes' ? newNote() : newEntry(todayISO())));
 $('#moreBtn').addEventListener('click', () => {
   showPopover($('#moreBtn').getBoundingClientRect(), pop => {
     pop.classList.add('menu');
@@ -4800,9 +4994,9 @@ $('#moreBtn').addEventListener('click', () => {
       pop.append(item('Write by hand', () => handwrite()));
       if (!$('#wpBtn').hidden) pop.append(item('Post to WordPress', () => $('#wpBtn').click()));
       if (!$('#studyBtn').hidden) pop.append(item('Reflect in Bible study', () => $('#studyBtn').click()));
-      pop.append(item('Delete this entry', () => $('#deleteBtn').click(), 'danger'), el('hr'));
+      pop.append(item(isNote() ? 'Delete this note' : 'Delete this entry', () => $('#deleteBtn').click(), 'danger'), el('hr'));
     }
-    if (state.mode === 'journal') {
+    if (state.mode === 'journal' && !isNote()) {
       pop.append(el('p', { class: 'menu-info' }, 'Above your journal'));
       for (const [v, label] of [['both', 'Quote and verse'], ['quote', 'Quote of the day'], ['verse', 'Verse of the day'], ['none', 'Nothing, just the journal']])
         pop.append(el('button', { type: 'button', class: 'menu-item sub' + (dailyChoice() === v ? ' on' : ''),
@@ -4839,6 +5033,8 @@ document.addEventListener('focusout', () => setTimeout(syncTyping, 120));   // a
 if (api.onBack) api.onBack(() => {
   const sel = document.querySelector('.rd-selbar:not([hidden]) .btn-link');   // chosen verses: clear them first
   if (sel && state.mode === 'bible') { sel.click(); return true; }
+  if (state.unlocked && state.mode === 'journal' && isNote()) { goTab('notes'); return true; }    // a note: back to the Journal
+  if (state.unlocked && state.mode === 'notes' && state.notesDay && state.notesDay !== todayISO()) { state.notesDay = todayISO(); renderNotesView(); return true; }
   if (state.unlocked && state.mode !== 'journal') { setMode('journal'); return true; }
   // Looking at an older entry: Back brings you to today.
   if (state.unlocked && state.current && state.current.date !== todayISO()) { goToday(); return true; }

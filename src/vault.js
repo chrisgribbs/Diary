@@ -62,7 +62,7 @@ function sameEntry(a, b) {
     .replace(/\s*(<\/?(?:p|div|li|ul|ol|h[1-6]|blockquote|figure|figcaption)\b[^>]*>)\s*/gi, '$1')
     .replace(/(<br\s*\/?>\s*)+(<\/p>)?\s*$/i, '$2').trim();
   return !!a && !!b && a.date === b.date && String(a.time || '') === String(b.time || '') && String(a.title || '').trim() === String(b.title || '').trim()
-    && String(a.category || '') === String(b.category || '')
+    && String(a.category || '') === String(b.category || '') && String(a.kind || '') === String(b.kind || '')
     && [...(a.tags || [])].sort().join(',') === [...(b.tags || [])].sort().join(',')
     && html(a.html) === html(b.html);
 }
@@ -206,7 +206,7 @@ class Vault {
     const text = String(e.text || '');
     return {
       id: e.id, date: e.date, time: e.time || '', title: e.title || '', tags: e.tags || [],
-      category: e.category || '', links: Vault.linksIn(e.html, e.id),
+      category: e.category || '', links: Vault.linksIn(e.html, e.id), ...(e.kind === 'note' ? { kind: 'note' } : {}),
       text, words: (text.match(/\S+/g) || []).length,
       images: (String(e.html || '').match(/<img\b(?![^>]*\sdata-ink=)/gi) || []).length,   // photos
       ink: (String(e.html || '').match(/<img\b(?=[^>]*\sdata-ink=)/gi) || []).length,     // handwritten pages
@@ -682,6 +682,7 @@ class Vault {
       title: String(input.title || '').slice(0, 300),
       tags,
       category: CAT_ID_RE.test(input.category || '') ? input.category : '',
+      ...(input.kind === 'note' ? { kind: 'note' } : {}),   // a Journal note (the Journal tab); without it, a Diary entry
       html: String(input.html || ''),
       text: String(input.text || ''),
       created: prev ? prev.created : (input.created || now),
