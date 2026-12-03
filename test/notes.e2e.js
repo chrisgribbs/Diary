@@ -110,8 +110,49 @@ app.whenReady().then(async () => {
     for (let i = 100; i < 400; i += 2) { const d = x.getImageData(Math.round(i * k), Math.round(240 * k), 1, 1).data; if (d[0] + d[1] + d[2] < best[0] + best[1] + best[2]) best = [d[0], d[1], d[2]]; }
     return best;`);
   assert.ok(Math.abs(px[2] - px[0]) <= 6, 'black ink is neutral, not blue: ' + px);
-  await doneInk(); await wait(600);
-  assert.equal((await js(`return WellWriteInk.decode(body.querySelector('img[data-ink]').getAttribute('data-ink'))`)).strokes.length, 3, 'the cancelled stroke was kept');
+  // ---- palm rejection ----
+  const touch = (target, { x, y, size = 12, dy = 0, click = false, id = 40 }) => js(`
+    const t = ${target};
+    const r = t.getBoundingClientRect(), cx = ${x == null ? 'r.left + r.width / 2' : 'r.left + ' + x}, cy = ${y == null ? 'r.top + r.height / 2' : 'r.top + ' + y};
+    const ev = (type, yy) => t.dispatchEvent(new PointerEvent(type, { pointerId: ${id}, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true, clientX: cx, clientY: yy, width: ${size}, height: ${size}, buttons: type === 'pointerup' ? 0 : 1 }));
+    ev('pointerdown', cy); for (let i = 1; i <= 10; i++) ev('pointermove', cy + ${dy} * i / 10); ev('pointerup', cy + ${dy});
+    if (${click}) t.dispatchEvent(new PointerEvent('click', { pointerId: ${id}, pointerType: 'touch', bubbles: true, cancelable: true, clientX: cx, clientY: cy }));`);
+  const top0 = await js(`return document.querySelector('.ink-scroll').scrollTop`);
+  // the hand lands while the pen is writing: no ink, no scrolling
+  await touch(`document.querySelector('.ink-canvas')`, { x: 500, y: 260, dy: -200, id: 41 });
+  assert.equal(await js(`return document.querySelector('.ink-scroll').scrollTop`), top0, 'a hand on the page doesn’t scroll it while you write');
+  // and brushes the Clear button: nothing is cleared
+  await touch(`[...document.querySelectorAll('.ink-pad .ink-text')].find(b => b.textContent === 'Clear')`, { click: true, id: 42 });
+  await wait(100);
+  assert.equal(await js(`return !!document.querySelector('.ink-pad') && !document.querySelector('.ink-pad .ink-text:disabled')`), true, 'Clear wasn’t pressed by the hand');
+  // and brushes the blue swatch: the ink stays black, even with the pen away
+  await touch(`document.querySelectorAll('.ink-swatch')[1]`, { click: true, id: 47 });
+  await wait(1700);
+  await touch(`document.querySelectorAll('.ink-swatch')[1]`, { click: true, id: 48 });
+  assert.equal(await js(`return document.querySelectorAll('.ink-swatch')[0].classList.contains('on')`), true, 'a hand never changes the ink colour');
+  await js(`const b = document.querySelectorAll('.ink-swatch')[1]; b.dispatchEvent(new PointerEvent('click', { pointerType: 'pen', bubbles: true, cancelable: true }));`);
+  assert.equal(await js(`return document.querySelectorAll('.ink-swatch')[1].classList.contains('on')`), true, 'the pen does');
+  await js(`document.querySelectorAll('.ink-swatch')[0].dispatchEvent(new PointerEvent('click', { pointerType: 'pen', bubbles: true, cancelable: true }))`);
+  await wait(1700);
+  // the pen away for a while: a fingertip scrolls, a palm still doesn't
+  await wait(1700);
+  await touch(`document.querySelector('.ink-canvas')`, { x: 500, y: 300, dy: -150, size: 80, id: 43 });
+  assert.equal(await js(`return document.querySelector('.ink-scroll').scrollTop`), top0, 'a palm never scrolls');
+  await touch(`document.querySelector('.ink-canvas')`, { x: 500, y: 300, dy: -150, size: 14, id: 44 });
+  assert.ok(await js(`return document.querySelector('.ink-scroll').scrollTop`) > top0 + 50, 'a fingertip scrolls with the pen away');
+  await js(`document.querySelector('.ink-scroll').scrollTop = 0`);
+
+  await js(`const b = [...document.querySelectorAll('.ink-pad .btn-ink')].find(b => b.textContent === 'Done'); b.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'pen', bubbles: true })); b.click();`); await wait(300);
+  assert.equal((await js(`return WellWriteInk.decode(body.querySelector('img[data-ink]').getAttribute('data-ink'))`)).strokes.length, 3, 'the cancelled stroke was kept, and the hand drew nothing');
+  // just after Done, the hand lands on Settings: it doesn't open
+  await touch(`document.querySelector('#settingsBtn')`, { click: true, id: 45 });
+  await wait(300);
+  assert.equal(await js(`return !document.querySelector('#dlg').open`), true, 'a hand landing just after writing doesn’t open Settings');
+  await wait(1700);
+  await touch(`document.querySelector('#settingsBtn')`, { click: true, id: 46 });
+  await wait(400);
+  assert.equal(await js(`return document.querySelector('#dlg').open`), true, 'a real tap later does');
+  await js(`document.querySelector('#dlg').close()`); await wait(300);
   assert.equal(await js(`return state.current.kind === 'note' && !!body.querySelector('img[data-ink]')`), true);
   await js(`await saveNow()`);
   await click('#noteBack'); await wait(600);

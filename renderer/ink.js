@@ -217,7 +217,7 @@
         const n = pageCount(page.h), full = n >= MAX_PAGES;
         pageBtn.disabled = moreBtn.disabled = full;
         moreBtn.lastChild.textContent = full ? `${MAX_PAGES} pages is the most for one piece of handwriting. Press Done, then write by hand again to carry on.` : 'Add a page';
-        hint.textContent = (n > 1 ? `${n} pages · ` : '') + (penSeen ? 'Write with your pen · scroll with a finger' : 'Write with a pen, finger or mouse · two fingers to scroll');
+        hint.textContent = (n > 1 ? `${n} pages · ` : '') + (penSeen ? 'Write with your pen; rest your hand on the screen if you like · scroll with a finger' : 'Write with a pen, finger or mouse · two fingers to scroll');
       }
 
       // ---- sizing: the page fills the width; drawing is in page units ----
@@ -291,6 +291,53 @@
       const at = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; };
       const pressure = e => e.pointerType === 'pen' ? Math.min(1, Math.max(0.05, e.pressure || 0.5)) : 0.5;
       const isEraserEnd = e => e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32));
+
+      // ---- palm rejection: a hand resting on the screen while you write is not a finger ----
+      // While the pen is on the screen or hovering near it (and for a moment after), every touch is ignored: it doesn't
+      // draw, scroll or press buttons. A touch as big as a palm is always ignored. Fingers scroll only with the pen away.
+      const PALM_MS = 1500, PALM_SIZE = 36;
+      let penAt = 0, penDown = false, blockTouchClicksUntil = 0;
+      const rejected = new Set();
+      const penNear = () => penDown || Date.now() - penAt < PALM_MS;
+      const palmSized = e => (e.width || 0) > PALM_SIZE || (e.height || 0) > PALM_SIZE;
+      const notePen = e => { if (e.pointerType === 'pen') { penAt = Date.now(); if (e.type === 'pointerdown') penDown = true; else if (e.type === 'pointerup' || e.type === 'pointercancel') penDown = false; } };
+      for (const t of ['pointerover', 'pointerenter', 'pointermove', 'pointerdown', 'pointerup', 'pointercancel']) overlay.addEventListener(t, notePen, true);
+      overlay.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch') return;
+        if (penNear() || palmSized(e)) {
+          rejected.add(e.pointerId); blockTouchClicksUntil = Date.now() + 1000;
+          e.preventDefault(); e.stopPropagation();
+          // a finger stroke that a palm landed beside: the palm wins, nothing is drawn
+          if (current && current.touch) { page.strokes.pop(); current = null; redraw(); }
+        }
+      }, true);
+      for (const t of ['pointermove', 'pointerup', 'pointercancel']) overlay.addEventListener(t, e => {
+        if (!rejected.has(e.pointerId)) return;
+        e.preventDefault(); e.stopPropagation();
+        if (t !== 'pointermove') rejected.delete(e.pointerId);
+      }, true);
+      // a palm that brushes a button doesn't press it (Cancel, Clear, Done…)
+      overlay.addEventListener('click', e => {
+        if (e.pointerType !== 'touch') return;
+        // With a pen, the ink colour, size, pen/eraser and Clear change only by the pen (or a mouse): a hand brushing the
+        // swatches used to turn black ink blue mid-sentence
+        const penOnly = penSeen && e.target.closest('.ink-swatch, .ink-size, .ink-btn[aria-label="Pen"], .ink-btn[aria-label^="Eraser"], .ink-text:not(.ink-page-btn):not(.danger)');
+        if (penOnly || Date.now() < blockTouchClicksUntil || penNear()) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+      overlay.addEventListener('contextmenu', e => e.preventDefault());   // a long press with the pen or a hand
+      // Fingers scroll from anywhere on the pad, not just the page (the pad takes all touch itself, so a resting hand
+      // can't slide it about)
+      const fingers = new Map();
+      scroller.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch' || e.target === canvas || e.target.closest('button')) return;
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      });
+      scroller.addEventListener('pointermove', e => {
+        const p0 = fingers.get(e.pointerId); if (!p0) return;
+        scroller.scrollTop -= (e.clientY - p0.y) / fingers.size; scroller.scrollLeft -= (e.clientX - p0.x) / fingers.size;
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      });
+      for (const t of ['pointerup', 'pointercancel']) scroller.addEventListener(t, e => fingers.delete(e.pointerId));
 
       function eraseAt(q) {
         const r = 10;

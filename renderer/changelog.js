@@ -5,6 +5,14 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.2', date: '2026-12-04', title: 'Rest your hand on the screen while you write',
+    fixed: [
+      'Palm rejection: when you write with a pen, your hand resting on the screen is ignored. While the pen is on or near the screen (and for a moment after), touches don’t draw, don’t slide the page away, and don’t press buttons; a touch the size of a palm is always ignored. A fingertip still scrolls once the pen is away.',
+      'The ink colour no longer changes by itself mid-sentence: that was a hand brushing the colour buttons. With a pen, the colour, size, eraser and Clear buttons now only respond to the pen (or a mouse).',
+      'Just after you finish writing, a hand landing on the page can’t open Settings, change tabs or press anything else in WellWrite.',
+    ],
+  },
+  {
     v: '1.38.1', date: '2026-12-04', title: 'Handwriting stays put, and black is black',
     fixed: [
       'Write by hand: your writing no longer seems to disappear. After a line near the bottom of the screen the page used to jump up nearly half a screen; now it only moves when you reach the very bottom edge, and then just three lines, gently.',

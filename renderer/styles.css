@@ -1192,7 +1192,7 @@ textarea.title { resize: none; overflow: hidden; display: block; width: 100%; bo
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .body img[data-ink] { filter: invert(1) hue-rotate(180deg) brightness(.92); } }
 :root[data-theme="dark"] .body img[data-ink] { filter: invert(1) hue-rotate(180deg) brightness(.92); }
 /* The writing pad: the same paper as the journal, the entry's date at the top, and pages one under another. */
-.ink-pad { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--paper); }
+.ink-pad { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--paper); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ink-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px; background: var(--paper); border-bottom: 1px solid var(--rule); }
 .ink-group { display: flex; align-items: center; gap: 4px; }
 .ink-end { margin-left: auto; gap: 8px; }

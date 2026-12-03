@@ -19,6 +19,23 @@ const HERE = ANDROID ? 'this phone' : 'this computer';
 // Phones and tablets: putting the cursor in a box pops up the keyboard, which squeezes the screen and makes the next
 // tap miss what it was aimed at. So boxes you might not type in aren't focused on a touch screen.
 const TOUCH = ANDROID || matchMedia('(pointer: coarse)').matches;
+// Palm rejection everywhere (the writing pad has its own, stricter): on a tablet with a pen, a hand resting on the
+// screen mustn't press buttons, open Settings or change tabs. Touches just after the pen was on or near the screen,
+// and palm-sized touches on a device that has a pen, are ignored. Phones without a pen are unaffected.
+(() => {
+  let penAt = 0, blockUntil = 0;
+  const penUser = () => { try { return localStorage.getItem('wellwrite.penSeen') === '1'; } catch { return false; } };
+  const mark = e => { if (e.pointerType === 'pen') penAt = Date.now(); };
+  for (const t of ['pointerover', 'pointermove', 'pointerdown', 'pointerup']) document.addEventListener(t, mark, true);
+  document.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || document.querySelector('.ink-pad')) return;
+    const palm = penUser() && ((e.width || 0) > 36 || (e.height || 0) > 36);
+    if (Date.now() - penAt < 1500 || palm) { blockUntil = Date.now() + 1000; e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener('click', e => {
+    if (e.pointerType === 'touch' && Date.now() < blockUntil && !document.querySelector('.ink-pad')) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+})();
 /** Focus a text box, unless on a touch screen (where it would open the keyboard) and typing isn't the point. */
 function focusTyping(input, typingIsThePoint = false) { if (input && (!TOUCH || typingIsThePoint)) input.focus(); }
 const $ = s => document.querySelector(s);
