@@ -2,6 +2,15 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.38.1 — Handwriting stays put, and black is black
+_4 December 2026_
+
+**Fixed**
+
+- Write by hand: your writing no longer seems to disappear. After a line near the bottom of the screen the page used to jump up nearly half a screen; now it only moves when you reach the very bottom edge, and then just three lines, gently.
+- Write by hand: a pen stroke Windows interrupts part-way (press-and-hold, a flick, the pen lifting at the screen’s edge) is now kept, instead of vanishing.
+- Write by hand: black ink is now a true black. It was a very dark navy that looked blue on a tablet (and bluer in dark mode). Handwriting you’ve already done shows in the new black too.
+
 ## 1.38.0 — A Journal for notes, beside your Diary
 _4 December 2026_
 

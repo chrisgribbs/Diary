@@ -5,6 +5,14 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.1', date: '2026-12-04', title: 'Handwriting stays put, and black is black',
+    fixed: [
+      'Write by hand: your writing no longer seems to disappear. After a line near the bottom of the screen the page used to jump up nearly half a screen; now it only moves when you reach the very bottom edge, and then just three lines, gently.',
+      'Write by hand: a pen stroke Windows interrupts part-way (press-and-hold, a flick, the pen lifting at the screen’s edge) is now kept, instead of vanishing.',
+      'Write by hand: black ink is now a true black. It was a very dark navy that looked blue on a tablet (and bluer in dark mode). Handwriting you’ve already done shows in the new black too.',
+    ],
+  },
+  {
     v: '1.38.0', date: '2026-12-04', title: 'A Journal for notes, beside your Diary',
     new: [
       'Journal: a new tab for today’s notes. Write as many as you like, each in its own category (Prayer, Work, Family…), typed or by hand, or both. Pick the category, then press Type or Write by hand. Tap a category to see only those notes, and use the arrows to look back at other days. Notes are encrypted, synced and searchable like everything else.',

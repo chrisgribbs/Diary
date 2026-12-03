@@ -15,8 +15,8 @@
   const LINE = 50, TOP = 110;     // ruled lines: spacing, and the first line on each page
   const PAGE = 1300;              // one page; Add a page (or writing near the bottom) adds another
   const MAX_PAGES = 12;           // a canvas can only be so tall
-  const COLOURS = ['#1f2430', '#1f4fa8', '#b3261e', '#2e7d4f'];
-  const COLOURS_DARK = ['#e6e3da', '#8fb3ff', '#ff9a8f', '#7fd1a1'];   // the same inks, readable on the dark page
+  const COLOURS = ['#141414', '#1f4fa8', '#b3261e', '#2e7d4f'];      // black is a true, neutral black (a navy one looked blue)
+  const COLOURS_DARK = ['#ededed', '#8fb3ff', '#ff9a8f', '#7fd1a1'];   // the same inks, readable on the dark page   // the same inks, readable on the dark page
   const COLOUR_NAMES = ['Black', 'Blue', 'Red', 'Green'];
   const SIZES = [3, 5, 8];
   const SIZE_NAMES = ['Fine', 'Medium', 'Bold'];
@@ -251,10 +251,11 @@
       function growIfNeeded(y) {
         if (y > page.h - 300) addPage(false);
       }
-      /** After a line near the bottom of the screen, move the page up so the next line is in easy reach. */
+      /** Writing right at the bottom edge of the screen: move the page up a few lines, gently, so the next line is in
+       *  reach. (Moving it half a screen made the writing seem to vanish.) Anywhere else, the page stays where it is. */
       function followWriting(y) {
         const below = canvas.getBoundingClientRect().top + y * scale - scroller.getBoundingClientRect().bottom;
-        if (below > -140) scroller.scrollBy({ top: Math.round(scroller.clientHeight * 0.45), behavior: 'smooth' });
+        if (below > -50) scroller.scrollBy({ top: Math.round(LINE * 3 * scale), behavior: 'smooth' });
       }
       const scheme = window.matchMedia('(prefers-color-scheme: dark)');
       const onScheme = () => { look = looks(); redraw(); sync(); };
@@ -350,7 +351,9 @@
         }
         if (!current || current.id !== e.pointerId) return;
         const k = current.stroke; current = null;
-        if (e.type === 'pointercancel') { page.strokes.splice(page.strokes.indexOf(k), 1); redraw(); return; }
+        // Windows can cancel a pen stroke part-way (press-and-hold, flicks, the pen leaving the screen): keep what was
+        // drawn. Only a cancelled tap (a single point) is dropped.
+        if (e.type === 'pointercancel' && k.pts.length < 3) { page.strokes.splice(page.strokes.indexOf(k), 1); redraw(); return; }
         record({ add: k });
         const low = k.pts.reduce((m, q) => Math.max(m, q.y), 0);
         growIfNeeded(low);

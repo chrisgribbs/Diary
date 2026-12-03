@@ -99,7 +99,19 @@ app.whenReady().then(async () => {
   await click('#noteInk'); await wait(400);
   assert.equal(await js(`return !!document.querySelector('.ink-pad .ink-canvas')`), true, 'the pad opens straight away');
   await write(90, 120, 420, 8); await write(90, 172, 300, 9);
+  // Windows cancels a pen stroke part-way (press-and-hold, a flick): what was drawn stays
+  await js(`const c = document.querySelector('.ink-canvas'), r = c.getBoundingClientRect();
+    const ev = (t, x, y) => c.dispatchEvent(new PointerEvent(t, { pointerId: 11, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, pressure: .6, buttons: t === 'pointercancel' ? 0 : 1 }));
+    ev('pointerdown', 90, 240); for (let i = 1; i <= 20; i++) ev('pointermove', 90 + i * 12, 240); ev('pointercancel', 330, 240);`);
+  await wait(200);
+  // black is black: the darkest pixel of the writing is neutral, not navy
+  const px = await js(`const c = document.querySelector('.ink-canvas'), x = c.getContext('2d'), r = c.getBoundingClientRect(), k = c.width / r.width;
+    let best = [255, 255, 255];
+    for (let i = 100; i < 400; i += 2) { const d = x.getImageData(Math.round(i * k), Math.round(240 * k), 1, 1).data; if (d[0] + d[1] + d[2] < best[0] + best[1] + best[2]) best = [d[0], d[1], d[2]]; }
+    return best;`);
+  assert.ok(Math.abs(px[2] - px[0]) <= 6, 'black ink is neutral, not blue: ' + px);
   await doneInk(); await wait(600);
+  assert.equal((await js(`return WellWriteInk.decode(body.querySelector('img[data-ink]').getAttribute('data-ink'))`)).strokes.length, 3, 'the cancelled stroke was kept');
   assert.equal(await js(`return state.current.kind === 'note' && !!body.querySelector('img[data-ink]')`), true);
   await js(`await saveNow()`);
   await click('#noteBack'); await wait(600);

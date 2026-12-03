@@ -111,9 +111,10 @@ app.whenReady().then(async () => {
   assert.match(await js(`return document.querySelector('.ink-title').textContent`), /2026/, 'the entry date at the top of the pad');
   const h1 = await js(`return document.querySelector('.ink-canvas').getBoundingClientRect().height`);
   const scroll0 = await js(`return document.querySelector('.ink-scroll').scrollTop`);
-  const nearBottom = await js(`const r = document.querySelector('.ink-canvas').getBoundingClientRect(); return innerHeight - 90 - r.top;`);
+  const nearBottom = await js(`const r = document.querySelector('.ink-canvas').getBoundingClientRect(); return innerHeight - 30 - r.top;`);
   await write(90, nearBottom, 300, 'pen', 12); await wait(700);
-  assert.ok(await js(`return document.querySelector('.ink-scroll').scrollTop`) > scroll0 + 100, 'the page moves up after a line near the bottom');
+  const moved = await js(`return document.querySelector('.ink-scroll').scrollTop`) - scroll0;
+  assert.ok(moved > 60 && moved < 250, `a line at the bottom edge moves the page up a few lines, gently (${moved}px)`);
   await js(`document.querySelector('.ink-page-btn').click()`); await wait(800);
   const h2 = await js(`return document.querySelector('.ink-canvas').getBoundingClientRect().height`);
   assert.ok(Math.abs(h2 - 2 * h1) < 4, `a second page added (${h1} → ${h2})`);
