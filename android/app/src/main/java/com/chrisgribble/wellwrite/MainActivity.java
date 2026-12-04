@@ -66,6 +66,9 @@ public class MainActivity extends ComponentActivity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
+    // While WellWrite's writing pad is open the page offers Android no text connection at all, so no pen-to-text
+    // (Android's stylus handwriting, Samsung's S Pen to text, a keyboard's handwriting mode) can take the pen over.
+    private volatile boolean penPadOpen = false;
     private FrameLayout root;
     private Updater updater;
     private JavaScriptReplyProxy page;
@@ -103,7 +106,12 @@ public class MainActivity extends ComponentActivity {
             return;
         }
 
-        web = new WebView(this);
+        web = new WebView(this) {
+            @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo info) {
+                return penPadOpen ? null : super.onCreateInputConnection(info);
+            }
+            @Override public boolean onCheckIsTextEditor() { return !penPadOpen && super.onCheckIsTextEditor(); }
+        };
         web.setBackgroundColor(Color.parseColor("#1d2a47"));
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -284,10 +292,12 @@ public class MainActivity extends ComponentActivity {
                 // settings bar) from taking the pen over, and put the keyboard away. Back on when the pad closes.
                 final boolean on = req.optBoolean("on");
                 runOnUiThread(() -> {
+                    penPadOpen = on;
                     if (Build.VERSION.SDK_INT >= 33) web.setAutoHandwritingEnabled(!on);
-                    if (on) {
-                        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                        if (imm != null) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
+                    android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        if (on) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
+                        imm.restartInput(web);   // drop (or, after the pad, restore) the text connection now
                     }
                 });
                 reply(req, true, true, null);

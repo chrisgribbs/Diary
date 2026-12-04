@@ -2,6 +2,17 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.38.4 — A real rubber, and the pad keeps the pen
+_4 December 2026_
+
+**New**
+
+- Write by hand: the rubber now rubs out only what you rub over, like a real one, so you can fix a letter or a word without losing the rest of the line. A faint circle shows where it’s rubbing. Choose the rubber on the toolbar (with your pen), or just hold your pen’s side button while you rub. Undo brings back anything you rubbed out.
+
+**Fixed**
+
+- Android tablets: Android’s pen-to-text (blue ink, then a bar with undo, space and a settings gear) could still take the pen over after a while. While the writing pad is open, WellWrite now offers Android no text box at all to write into, and everything behind the pad is locked, so the pen stays with the pad however long you write.
+
 ## 1.38.3 — Android’s pen-to-text no longer takes over the writing pad
 _4 December 2026_
 

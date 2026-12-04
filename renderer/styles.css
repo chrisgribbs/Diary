@@ -1212,7 +1212,8 @@ textarea.title { resize: none; overflow: hidden; display: block; width: 100%; bo
 .ink-page-btn { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); border: 1px solid var(--rule); }
 .ink-hint { font-size: 12.5px; color: var(--pencil); }
 .ink-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 22px 16px 40px; }
-.ink-sheet { margin: 0 auto; }
+.ink-sheet { margin: 0 auto; position: relative; }
+.ink-rub { position: absolute; display: none; border-radius: 50%; border: 1.5px solid var(--pencil); background: color-mix(in srgb, var(--pencil) 12%, transparent); pointer-events: none; }
 .ink-head { margin: 0 0 6px; }
 .ink-title { font: 600 30px/1.2 var(--serif); font-variation-settings: 'opsz' 36; color: var(--ink); }
 .ink-sub { margin-top: 4px; font-size: 13px; color: var(--pencil); padding-bottom: 10px; border-bottom: 1px solid var(--rule); }

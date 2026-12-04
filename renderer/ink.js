@@ -181,7 +181,7 @@
       const swatches = COLOURS.map((c, i) => el('button', { type: 'button', class: 'ink-swatch', title: COLOUR_NAMES[i], 'aria-label': COLOUR_NAMES[i] + ' ink', style: `--c:${c}`, onclick: () => { colour = i; setErase(false); sync(); } }));
       const sizes = SIZES.map((s, i) => el('button', { type: 'button', class: 'ink-size', title: SIZE_NAMES[i], 'aria-label': SIZE_NAMES[i] + ' pen', onclick: () => { size = i; setErase(false); sync(); } }, el('span', { style: `width:${s + 3}px;height:${s + 3}px` })));
       const penBtn = tool('Pen', IC.pen, () => { setErase(false); sync(); });
-      const eraseBtn = tool('Eraser: touch a stroke to remove it', IC.eraser, () => { setErase(!erasing); sync(); });
+      const eraseBtn = tool('Eraser: rub over writing to rub it out (or hold your pen’s side button)', IC.eraser, () => { setErase(!erasing); sync(); });
       const undoBtn = tool('Undo', IC.undo, undo);
       const redoBtn = tool('Redo', IC.redo, redo);
       const clearBtn = el('button', { type: 'button', class: 'ink-text', onclick: clearAll }, 'Clear');
@@ -209,6 +209,9 @@
       // No text box may have the keyboard while the pad is open: on Android (and Windows) the system's own
       // pen-to-text starts over a focused text box, draws in blue and takes the pen away from the pad.
       if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+      // Everything behind the pad is locked (inert: nothing there can be focused, typed into or tapped) until it closes
+      const behind = [...document.body.children].filter(n => n !== overlay && !n.inert && n.tagName !== 'SCRIPT' && n.tagName !== 'DIALOG');
+      behind.forEach(n => { n.inert = true; });
       try { window.getSelection().removeAllRanges(); } catch {}
       const penPad = on => { try { const w = window.wellwrite; if (w && w.penPad) w.penPad(on).catch(() => {}); } catch {} };
       penPad(true);
@@ -276,6 +279,7 @@
         if (a.add) page.strokes.splice(page.strokes.indexOf(a.add), 1);
         if (a.removed) a.removed.forEach(([k, i]) => page.strokes.splice(i, 0, k));
         if (a.cleared) page.strokes = a.cleared.slice();
+        if (a.before) page.strokes = a.before.slice();
         redoStack.push(a); changed = true; redraw(); sync();
       }
       function redo() {
@@ -283,6 +287,7 @@
         if (a.add) page.strokes.push(a.add);
         if (a.removed) a.removed.slice().reverse().forEach(([k]) => page.strokes.splice(page.strokes.indexOf(k), 1));
         if (a.cleared) page.strokes = [];
+        if (a.after) page.strokes = a.after.slice();
         undoStack.push(a); changed = true; redraw(); sync();
       }
       function clearAll() {
@@ -292,11 +297,12 @@
 
       // ---- pointers ----
       let current = null;          // { id, stroke } while writing
-      let erase = null;            // { id, removed: [[stroke, index]] } while erasing
+      let erase = null;            // { id, before: strokes, hit } while rubbing out
       const touches = new Map();   // finger id → last { x, y }, for scrolling
       const at = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; };
       const pressure = e => e.pointerType === 'pen' ? Math.min(1, Math.max(0.05, e.pressure || 0.5)) : 0.5;
-      const isEraserEnd = e => e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32));
+      // the pen's eraser end, or its side (barrel) button held down
+      const isEraserEnd = e => e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || (e.buttons & 32) || (e.buttons & 2));
 
       // ---- palm rejection: a hand resting on the screen while you write is not a finger ----
       // While the pen is on the screen or hovering near it (and for a moment after), every touch is ignored: it doesn't
@@ -345,14 +351,43 @@
       });
       for (const t of ['pointerup', 'pointercancel']) scroller.addEventListener(t, e => fingers.delete(e.pointerId));
 
+      /** Rub out the ink under the rubber, like a real one: only the part of a stroke you rub over goes, and the
+       *  stroke is split where you went through it. (Strokes are never changed in place, so undo can put them back.) */
+      const RUB = 16;
+      const rubRing = el('div', { class: 'ink-rub', 'aria-hidden': 'true' });
+      sheet.append(rubRing);
+      function showRub(q) {
+        if (!q) { rubRing.style.display = 'none'; return; }
+        const d = RUB * 2 * scale;
+        Object.assign(rubRing.style, { display: 'block', width: d + 'px', height: d + 'px', left: (canvas.offsetLeft + q.x * scale - d / 2) + 'px', top: (canvas.offsetTop + q.y * scale - d / 2) + 'px' });
+      }
       function eraseAt(q) {
-        const r = 10;
+        showRub(q);
+        let any = false;
         for (let i = page.strokes.length - 1; i >= 0; i--) {
-          const k = page.strokes[i];
-          if (k.pts.some(p => Math.hypot(p.x - q.x, p.y - q.y) < r + k.s)) {
-            erase.removed.push([k, i]); page.strokes.splice(i, 1); redraw();
+          const k = page.strokes[i], reach = RUB + k.s / 2;
+          if (!k.pts.some(p => Math.hypot(p.x - q.x, p.y - q.y) < reach + 12)) continue;
+          // fill in the line between points that are far apart, so the rubber can't skip a gap
+          const pts = [];
+          k.pts.forEach((p, j) => {
+            const a = k.pts[j - 1];
+            if (a) { const d = Math.hypot(p.x - a.x, p.y - a.y), n = Math.floor(d / 4);
+              for (let t = 1; t < n; t++) pts.push({ ...a, x: a.x + (p.x - a.x) * t / n, y: a.y + (p.y - a.y) * t / n }); }
+            pts.push(p);
+          });
+          const parts = [];
+          let part = [];
+          for (const p of pts) {
+            if (Math.hypot(p.x - q.x, p.y - q.y) < reach) { if (part.length) parts.push(part); part = []; }
+            else part.push(p);
           }
+          if (part.length) parts.push(part);
+          const kept = parts.filter(seg => seg.length > 1 || k.pts.length === 1);
+          if (kept.length === 1 && kept[0].length === pts.length) continue;   // only near, not touched
+          page.strokes.splice(i, 1, ...kept.map(seg => ({ ...k, pts: seg })));
+          any = true;
         }
+        if (any) { erase.hit = true; redraw(); }
       }
 
       canvas.addEventListener('pointerdown', e => {
@@ -369,7 +404,7 @@
         e.preventDefault();
         try { canvas.setPointerCapture(e.pointerId); } catch {}
         const q = at(e);
-        if (erasing || isEraserEnd(e)) { erase = { id: e.pointerId, removed: [] }; eraseAt(q); return; }
+        if (erasing || isEraserEnd(e)) { erase = { id: e.pointerId, before: page.strokes.slice(), hit: false }; eraseAt(q); return; }
         const k = { c: colour, s: SIZES[size], pts: [{ ...q, p: pressure(e), t: Date.now() }] };
         page.strokes.push(k);
         current = { id: e.pointerId, stroke: k, touch: e.pointerType === 'touch' };
@@ -399,7 +434,8 @@
       const end = e => {
         touches.delete(e.pointerId);
         if (erase && erase.id === e.pointerId) {
-          if (erase.removed.length) record({ removed: erase.removed.slice().reverse() });
+          showRub(null);
+          if (erase.hit) record({ before: erase.before, after: page.strokes.slice() });
           erase = null; return;
         }
         if (!current || current.id !== e.pointerId) return;
@@ -435,7 +471,7 @@
           else if (!changed && existing) result = null;
           else result = { dataUrl: picture(page), ink: await encode(page) };
         }
-        ro.disconnect(); penPad(false);
+        ro.disconnect(); penPad(false); behind.forEach(n => { n.inert = false; });
         scheme.removeEventListener('change', onScheme);
         document.removeEventListener('keydown', onKey, true);
         overlay.remove();

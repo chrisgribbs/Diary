@@ -110,6 +110,19 @@ app.whenReady().then(async () => {
     for (let i = 100; i < 400; i += 2) { const d = x.getImageData(Math.round(i * k), Math.round(240 * k), 1, 1).data; if (d[0] + d[1] + d[2] < best[0] + best[1] + best[2]) best = [d[0], d[1], d[2]]; }
     return best;`);
   assert.ok(Math.abs(px[2] - px[0]) <= 6, 'black ink is neutral, not blue: ' + px);
+  // ---- the rubber rubs out only what you rub over ----
+  await write(90, 420, 500, 20);                                   // a long line across the page
+  await js(`document.querySelector('.ink-btn[aria-label^="Eraser"]').dispatchEvent(new PointerEvent('click', { pointerType: 'pen', bubbles: true, cancelable: true }))`);
+  await js(`const c = document.querySelector('.ink-canvas'), r = c.getBoundingClientRect();
+    const ev = (t, y) => c.dispatchEvent(new PointerEvent(t, { pointerId: 21, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: r.left + 340, clientY: r.top + y, pressure: .6, buttons: t === 'pointerup' ? 0 : 1 }));
+    ev('pointerdown', 380); for (let i = 1; i <= 12; i++) ev('pointermove', 380 + i * 7); ev('pointerup', 464);`);
+  await wait(150);
+  // the pen side button rubs out too: rub across the left end
+  await js(`document.querySelector('.ink-btn[aria-label="Pen"]').dispatchEvent(new PointerEvent('click', { pointerType: 'pen', bubbles: true, cancelable: true }))`);
+  await js(`const c = document.querySelector('.ink-canvas'), r = c.getBoundingClientRect();
+    const ev = (t, y) => c.dispatchEvent(new PointerEvent(t, { pointerId: 22, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: r.left + 140, clientY: r.top + y, pressure: .6, button: t === 'pointerdown' ? 2 : -1, buttons: t === 'pointerup' ? 0 : 3 }));
+    ev('pointerdown', 380); for (let i = 1; i <= 12; i++) ev('pointermove', 380 + i * 7); ev('pointerup', 464);`);
+  await wait(150);
   // ---- palm rejection ----
   const touch = (target, { x, y, size = 12, dy = 0, click = false, id = 40 }) => js(`
     const t = ${target};
@@ -143,7 +156,7 @@ app.whenReady().then(async () => {
   await js(`document.querySelector('.ink-scroll').scrollTop = 0`);
 
   await js(`const b = [...document.querySelectorAll('.ink-pad .btn-ink')].find(b => b.textContent === 'Done'); b.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'pen', bubbles: true })); b.click();`); await wait(300);
-  assert.equal((await js(`return WellWriteInk.decode(body.querySelector('img[data-ink]').getAttribute('data-ink'))`)).strokes.length, 3, 'the cancelled stroke was kept, and the hand drew nothing');
+  assert.equal((await js(`return WellWriteInk.decode(body.querySelector('img[data-ink]').getAttribute('data-ink'))`)).strokes.length, 6, 'the cancelled stroke was kept, the hand drew nothing, and the long line was rubbed through in two places');
   // just after Done, the hand lands on Settings: it doesn't open
   await touch(`document.querySelector('#settingsBtn')`, { click: true, id: 45 });
   await wait(300);

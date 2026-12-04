@@ -5,6 +5,15 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.4', date: '2026-12-04', title: 'A real rubber, and the pad keeps the pen',
+    new: [
+      'Write by hand: the rubber now rubs out only what you rub over, like a real one, so you can fix a letter or a word without losing the rest of the line. A faint circle shows where it’s rubbing. Choose the rubber on the toolbar (with your pen), or just hold your pen’s side button while you rub. Undo brings back anything you rubbed out.',
+    ],
+    fixed: [
+      'Android tablets: Android’s pen-to-text (blue ink, then a bar with undo, space and a settings gear) could still take the pen over after a while. While the writing pad is open, WellWrite now offers Android no text box at all to write into, and everything behind the pad is locked, so the pen stays with the pad however long you write.',
+    ],
+  },
+  {
     v: '1.38.3', date: '2026-12-04', title: 'Android’s pen-to-text no longer takes over the writing pad',
     fixed: [
       'Write by hand on an Android tablet: after a few words the ink turned blue, a bar with undo, space and a settings gear appeared at the bottom, and the writing vanished. That was Android’s own handwriting-to-text taking the pen away from WellWrite, because the note’s text box still had the keyboard behind the pad. Now, while the writing pad is open, Android’s pen-to-text is switched off for WellWrite and no text box has the keyboard, so every stroke is yours, in the colour you chose. It comes back on when you close the pad.',
