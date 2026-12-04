@@ -5,6 +5,12 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.5', date: '2026-12-04', title: 'Type and Write by hand stay at the bottom',
+    improved: [
+      'The Type / Write by hand bar now stays at the bottom of the screen, just above the tabs on a phone or tablet, like a toolbar. Your writing fills the page from the top down, and the bar is always in reach however long the entry gets. It steps aside while the keyboard is up.',
+    ],
+  },
+  {
     v: '1.38.4', date: '2026-12-04', title: 'A real rubber, and the pad keeps the pen',
     new: [
       'Write by hand: the rubber now rubs out only what you rub over, like a real one, so you can fix a letter or a word without losing the rest of the line. A faint circle shows where it’s rubbing. Choose the rubber on the toolbar (with your pen), or just hold your pen’s side button while you rub. Undo brings back anything you rubbed out.',

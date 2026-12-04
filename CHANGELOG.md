@@ -2,6 +2,13 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.38.5 — Type and Write by hand stay at the bottom
+_4 December 2026_
+
+**Improved**
+
+- The Type / Write by hand bar now stays at the bottom of the screen, just above the tabs on a phone or tablet, like a toolbar. Your writing fills the page from the top down, and the bar is always in reach however long the entry gets. It steps aside while the keyboard is up.
+
 ## 1.38.4 — A real rubber, and the pad keeps the pen
 _4 December 2026_
 
