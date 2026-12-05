@@ -1119,7 +1119,7 @@ $('#deleteBtn').onclick = async () => {
   await saving;
   if (c.saved) { try { await api.remove(c.id); } catch (x) { toast(x.message); return; } }
   state.metas = state.metas.filter(m => m.id !== c.id);
-  if (isNote(c)) { state.current = null; renderSidebar(); state.notesDay = c.date; setMode('notes'); toast('Note deleted'); return; }
+  if (isNote(c)) { state.current = null; renderSidebar(); state.notesDay = c.date < todayISO() ? c.date : null; setMode('notes'); toast('Note deleted'); return; }
   showEmpty(); renderSidebar(); toast('Entry deleted');
 };
 
@@ -2840,7 +2840,8 @@ function markTabs() {
   $('#page').dataset.tab = tab;
 }
 /** A tab: the Diary opens on its own pages (not a Journal note that was open), the Journal on its list of notes. */
-async function goTab(mode) {
+async function goTab(mode, { keepDay = false } = {}) {
+  if (mode === 'notes' && !keepDay) state.notesDay = null;
   if (mode === 'journal' && (isNote() || (!state.current && state.mode === 'notes'))) { await saveNow(); setMode('journal'); await goToday(); return; }
   if (mode === 'notes' && state.mode === 'journal' && isNote()) await saveNow();
   setMode(mode);
@@ -3826,12 +3827,12 @@ function renderNoteBits() {
   markTabs();
   showAddBar();
 }
-$('#noteBack').addEventListener('click', () => { if (state.current) state.notesDay = state.current.date; goTab('notes'); });
+$('#noteBack').addEventListener('click', () => { if (state.current) state.notesDay = state.current.date < todayISO() ? state.current.date : null; goTab('notes', { keepDay: true }); });
 
 const iconSpan = svg => { const x = el('span', { class: 'nv-ic', 'aria-hidden': 'true' }); x.innerHTML = svg; return x; };
 /** A new note on the Journal's day (today unless you're looking back), in the chosen category; typed, or by hand. */
 async function newNote({ hand = false } = {}) {
-  const day = state.notesDay || todayISO();
+  const day = state.notesDay && state.notesDay < todayISO() ? state.notesDay : todayISO();   // today, unless you went back to a day
   await newEntry(day, { note: true, category: state.notesCat && state.notesCat !== '-' ? state.notesCat : (state.noteCat || '') });
   if (hand) handwrite(); else body.focus();
 }
@@ -3866,13 +3867,17 @@ function pickNoteCategory(anchor, current, onPick) {
 
 async function renderNotesView() {
   const v = $('#notesView'); if (!v) return;
-  const day = state.notesDay || (state.notesDay = todayISO());
   const today = todayISO();
+  if (state.notesDay && state.notesDay >= today) state.notesDay = null;   // the Journal follows today (overnight too)
+  const day = state.notesDay || today;
   const filter = state.notesCat || '';   // '' every note, '-' no category, or a category id (with its subcategories)
   const inCat = m => (filter === '' ? true : filter === '-' ? !catById(m.category) : m.category === filter || (catById(m.category) && catById(m.category).parent === filter));
   const all = state.metas.filter(m => m.kind === 'note' && m.date === day).sort((a, b) => byWhen(b, a));
   const notes = all.filter(inCat);
-  const step = async n => { const d = dateOf(day); d.setDate(d.getDate() + n); state.notesDay = isoOf(d); renderNotesView(); };
+  // Under today's notes: the most recent ones from earlier days, so nothing seems to go missing overnight
+  const earlierAll = day === today ? state.metas.filter(m => m.kind === 'note' && m.date < today).sort((a, b) => byWhen(b, a)).slice(0, 60) : [];
+  const earlier = earlierAll.filter(inCat);
+  const step = async n => { const d = dateOf(day); d.setDate(d.getDate() + n); const iso = isoOf(d); state.notesDay = iso >= today ? null : iso; renderNotesView(); };
 
   const head = el('header', { class: 'nv-head' },
     el('button', { type: 'button', class: 'icon-btn nv-step', 'aria-label': 'The day before', title: 'The day before', onclick: () => step(-1) }, '‹'),
@@ -3880,14 +3885,14 @@ async function renderNotesView() {
       el('div', { class: 'nv-date' }, day === today ? 'Today' : fmt(day, { weekday: 'long' })),
       el('div', { class: 'nv-sub' }, fmt(day, { weekday: day === today ? 'long' : undefined, day: 'numeric', month: 'long', year: 'numeric' }))),
     el('button', { type: 'button', class: 'icon-btn nv-step', 'aria-label': 'The day after', title: 'The day after', disabled: day >= today ? '' : null, onclick: () => step(1) }, '›'),
-    day !== today ? el('button', { type: 'button', class: 'btn-plain nv-today', onclick: () => { state.notesDay = today; renderNotesView(); } }, 'Today') : null);
+    day !== today ? el('button', { type: 'button', class: 'btn-plain nv-today', onclick: () => { state.notesDay = null; renderNotesView(); } }, 'Today') : null);
 
   // Categories: every one this day's notes use, plus the one you're writing in
   const used = new Map();
-  for (const m of all) { const c = catById(m.category); const k = c ? c.id : '-'; used.set(k, (used.get(k) || 0) + 1); }
+  for (const m of all.concat(earlierAll)) { const c = catById(m.category); const k = c ? c.id : '-'; used.set(k, (used.get(k) || 0) + 1); }
   const chip = (id, label, color, n) => el('button', { type: 'button', class: 'nv-chip' + (filter === id ? ' on' : ''), onclick: () => { state.notesCat = filter === id ? '' : id; renderNotesView(); } },
     color ? el('span', { class: 'dot', style: `background:${color}` }) : null, label, n ? el('b', {}, String(n)) : null);
-  const chips = el('div', { class: 'nv-chips', role: 'group', 'aria-label': 'Show notes in a category' }, chip('', 'All', '', all.length));
+  const chips = el('div', { class: 'nv-chips', role: 'group', 'aria-label': 'Show notes in a category' }, chip('', 'All', '', all.length + earlierAll.length));
   for (const [id, n] of used) { if (id === '-') continue; const c = catById(id); chips.append(chip(id, catPath(c), c.color, n)); }
   if (used.has('-') && used.size > 1) chips.append(chip('-', 'No category', '', used.get('-')));
   if (filter && filter !== '-' && !used.has(filter) && catById(filter)) chips.append(chip(filter, catPath(catById(filter)), catById(filter).color, 0));
@@ -3909,9 +3914,9 @@ async function renderNotesView() {
   const list = el('div', { class: 'nv-list' });
   if (!notes.length) {
     list.append(el('p', { class: 'nv-empty' }, all.length ? 'No notes in this category on this day.'
-      : day === today ? 'Nothing yet today. Jot a thought, a prayer, a plan: each note can have its own category.' : 'No notes on this day.'));
+      : day === today ? (earlierAll.length ? 'Nothing yet today.' : 'Nothing yet today. Jot a thought, a prayer, a plan: each note can have its own category.') : 'No notes on this day.'));
   }
-  for (const m of notes) {
+  const cardFor = m => {
     const c = catById(m.category);
     const card = el('button', { type: 'button', class: 'nv-card', 'data-id': m.id, style: c ? `--cat:${c.color}` : '', onclick: () => openNote(m.id) },
       el('div', { class: 'nv-card-top' },
@@ -3933,9 +3938,24 @@ async function renderNotesView() {
       if (m.images) bits.push(m.images === 1 ? '1 photo' : `${m.images} photos`);
       if (bits.length) b.append(el('div', { class: 'nv-bits' }, bits.join(' · ')));
     });
+  };
+  for (const m of notes) cardFor(m);
+  if (earlier.length) {
+    list.append(el('h3', { class: 'nv-earlier' }, 'Earlier'));
+    let last = '';
+    for (const m of earlier) {
+      if (m.date !== last) {
+        last = m.date;
+        const yd = dateOf(today); yd.setDate(yd.getDate() - 1);
+        list.append(el('button', { type: 'button', class: 'nv-dayhead', title: 'Show only this day', onclick: () => { state.notesDay = m.date; renderNotesView(); $('#sheetScroll').scrollTop = 0; } },
+          m.date === isoOf(yd) ? 'Yesterday' : fmt(m.date, { weekday: 'long', day: 'numeric', month: 'long' })));
+      }
+      cardFor(m);
+    }
   }
-  v.replaceChildren(el('div', { class: 'nv-wrap' }, head, compose, all.length ? chips : null, list));
+  v.replaceChildren(el('div', { class: 'nv-wrap' }, head, compose, all.length + earlierAll.length ? chips : null, list));
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.unlocked && state.mode === 'notes') renderNotesView(); });
 async function openNote(id) {
   await openEntry(id, { keepMode: true });
   setMode('journal');
@@ -5051,7 +5071,7 @@ if (api.onBack) api.onBack(() => {
   const sel = document.querySelector('.rd-selbar:not([hidden]) .btn-link');   // chosen verses: clear them first
   if (sel && state.mode === 'bible') { sel.click(); return true; }
   if (state.unlocked && state.mode === 'journal' && isNote()) { goTab('notes'); return true; }    // a note: back to the Journal
-  if (state.unlocked && state.mode === 'notes' && state.notesDay && state.notesDay !== todayISO()) { state.notesDay = todayISO(); renderNotesView(); return true; }
+  if (state.unlocked && state.mode === 'notes' && state.notesDay) { state.notesDay = null; renderNotesView(); return true; }
   if (state.unlocked && state.mode !== 'journal') { setMode('journal'); return true; }
   // Looking at an older entry: Back brings you to today.
   if (state.unlocked && state.current && state.current.date !== todayISO()) { goToday(); return true; }

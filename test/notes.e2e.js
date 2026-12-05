@@ -203,14 +203,28 @@ app.whenReady().then(async () => {
   await click('#noteBack'); await wait(400);
   assert.notEqual(await text('.nv-date'), 'Today', 'back to that day');
   await js(`document.querySelector('.nv-today').click()`); await wait(300);
-  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 2, 'today has its own two');
+  const todayCards = () => js(`const e = document.querySelector('.nv-earlier'); return [...document.querySelectorAll('.nv-card')].filter(c => !e || (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING)).length`);
+  assert.equal(await todayCards(), 2, 'today has its own two');
+  assert.equal(await text('.nv-earlier'), 'Earlier', 'earlier notes are listed under today’s');
+  assert.equal(await text('.nv-dayhead'), 'Yesterday');
+  assert.match(await js(`return [...document.querySelectorAll('.nv-card')].pop().textContent`), /Remembered this yesterday/, 'yesterday’s note is there without going back a day');
+  // gone back a day, then away and back to the Journal: it opens on today again
+  await js(`document.querySelector('.nv-dayhead').click()`); await wait(300);
+  assert.equal(await text('.nv-dayhead'), null, 'just that day');
+  assert.notEqual(await text('.nv-date'), 'Today');
+  await click('.modeswitch [data-mode="journal"]'); await wait(400);
+  await click('.modeswitch [data-mode="notes"]'); await wait(400);
+  assert.equal(await text('.nv-date'), 'Today', 'the Journal tab always opens on today');
+  // a stale day left from before midnight never files new notes under it
+  await js(`state.notesDay = todayISO(); renderNotesView();`); await wait(200);
+  assert.equal(await text('.nv-date'), 'Today');
 
   // ---- delete a note: back to its day ----
   await js(`document.querySelectorAll('.nv-card')[0].click()`); await wait(400);
   await js(`document.querySelector('#deleteBtn').click()`); await wait(300);
   await js(`[...document.querySelectorAll('#dlg button')].find(b => /Delete note/.test(b.textContent)).click()`); await wait(600);
   assert.equal(await js(`return state.mode`), 'notes');
-  assert.equal(await js(`return document.querySelectorAll('.nv-card').length`), 1);
+  assert.equal(await todayCards(), 1);
 
   // ---- the notes stay notes after locking and unlocking ----
   await js(`lockNow()`); await wait(600);

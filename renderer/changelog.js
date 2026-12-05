@@ -5,6 +5,13 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.38.6', date: '2026-12-05', title: 'Journal notes from earlier days are easy to find',
+    fixed: [
+      'Journal: notes no longer seem to go missing. The Journal now lists your recent notes from earlier days under today’s (under “Earlier”, by day), so yesterday’s notes are there without going back a day. Tap a day’s name to see just that day.',
+      'Journal: if WellWrite was left open overnight (a tablet often is), the Journal stayed on yesterday, and new notes were filed under yesterday’s date. It now always follows today, and the Journal tab always opens on today.',
+    ],
+  },
+  {
     v: '1.38.5', date: '2026-12-04', title: 'Type and Write by hand stay at the bottom',
     improved: [
       'The Type / Write by hand bar now stays at the bottom of the screen, just above the tabs on a phone or tablet, like a toolbar. Your writing fills the page from the top down, and the bar is always in reach however long the entry gets. It steps aside while the keyboard is up.',

@@ -2,6 +2,14 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.38.6 — Journal notes from earlier days are easy to find
+_5 December 2026_
+
+**Fixed**
+
+- Journal: notes no longer seem to go missing. The Journal now lists your recent notes from earlier days under today’s (under “Earlier”, by day), so yesterday’s notes are there without going back a day. Tap a day’s name to see just that day.
+- Journal: if WellWrite was left open overnight (a tablet often is), the Journal stayed on yesterday, and new notes were filed under yesterday’s date. It now always follows today, and the Journal tab always opens on today.
+
 ## 1.38.5 — Type and Write by hand stay at the bottom
 _4 December 2026_
 
