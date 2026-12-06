@@ -70,7 +70,7 @@ server.listen(0, '127.0.0.1', () => {
       await shot('t1-check');
       assert.equal(requests.length, 1);
       const rq = requests[0];
-      assert.equal(rq.model, 'anthropic/claude-sonnet-5.5');
+      assert.equal(rq.model, '~google/gemini-flash-latest');
       assert.deepEqual(rq.provider, { data_collection: 'deny' });
       const pics = rq.messages[1].content.filter(c => c.type === 'image_url');
       assert.ok(pics.length >= 1 && pics.every(p => p.image_url.url.startsWith('data:image/jpeg;base64,')), 'the page sent as JPEG');
@@ -100,9 +100,30 @@ server.listen(0, '127.0.0.1', () => {
       assert.deepEqual(words, ['Sarah', 'Riverbank'], 'the corrected word is remembered (Sarah once)');
       await shot('t3-entry');
 
+      // Export to Word: with pictures, and typed text only (the save dialog answers by itself)
+      const { dialog } = require('electron');
+      const outDocx = path.join(OUT, 'entry.docx'), outText = path.join(OUT, 'entry-text.docx');
+      let next = outDocx;
+      dialog.showSaveDialog = async (_w, o) => { assert.match(o.defaultPath, /\.docx$/); return { canceled: false, filePath: next }; };
+      await js(`document.querySelector('#wordBtn').click()`); await wait(400);
+      assert.match(await js(`return document.querySelector('#dlg').textContent`), /has handwriting/);
+      await shot('t4-export');
+      await press('With pictures'); await wait(800);
+      const { unzip } = require('../scripts/library/parsers/common');
+      const z = unzip(fs.readFileSync(outDocx));
+      const dx = z['word/document.xml'].toString();
+      assert.match(dx, /Thank you Lord for Sarah/); assert.match(dx, /Typed first/);
+      assert.equal((dx.match(/<w:drawing>/g) || []).length, 1, 'the handwriting as a picture');
+      assert.ok(Object.keys(z).some(n => /^word\/media\/image1\.png$/.test(n)));
+      next = outText;
+      await js(`document.querySelector('#wordBtn').click()`); await wait(400);
+      await press('Typed text only'); await wait(800);
+      const dt = unzip(fs.readFileSync(outText))['word/document.xml'].toString();
+      assert.match(dt, /the youth group/); assert.ok(!/w:drawing/.test(dt), 'typed text only');
+
       // Settings shows the model and the word list
       await js(`const s = await api.inkSettings(); const b = document.createElement('div'); await renderInkSettings(b); window.__inkSet = b.textContent;`);
-      assert.match(await js(`return window.__inkSet`), /Handwriting to typed text.*Claude Sonnet 5\.5/s);
+      assert.match(await js(`return window.__inkSet`), /Handwriting to typed text.*Gemini Flash \(newest\).*Claude Sonnet 5\.5/s);
     } catch (e) { console.error(e); app.exit(1); return; }
     assert.deepEqual(errors, [], 'no console errors');
     console.log('ink-text e2e passed; shots in', OUT);

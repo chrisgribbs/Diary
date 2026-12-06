@@ -967,6 +967,32 @@ async function updateWpButton() {
 }
 $('#wpBtn').onclick = () => postToWordPress();
 
+/* ---------- one entry or note as a Word document (src/docx.js entryDocx) ---------- */
+async function exportWord() {
+  if (!state.current) return;
+  if (isBlank()) { toast('Write something first'); return; }
+  try { await saveNow(); } catch {}
+  const id = state.current.id;
+  const ink = body.querySelectorAll('img[data-ink]').length, photos = body.querySelectorAll(PHOTO).length;
+  let pictures = false;
+  if (ink || photos) {
+    const what = [ink ? 'handwriting' : '', photos ? (photos === 1 ? 'a photo' : 'photos') : ''].filter(Boolean).join(' and ');
+    pictures = await openDialog((f, done) => {
+      f.append(el('h2', {}, 'Export to Word'), el('p', {}, `This ${isNote() ? 'note' : 'entry'} has ${what}. Put ${ink && !photos ? 'it' : 'them'} in the Word document as pictures, or keep just the typed text?`),
+        el('div', { class: 'actions' },
+          el('button', { type: 'button', class: 'btn-plain', onclick: () => done(null) }, 'Cancel'),
+          el('button', { type: 'button', class: 'btn-plain', onclick: () => done(false) }, 'Typed text only'),
+          el('button', { type: 'button', class: 'btn-ink', autofocus: true, onclick: () => done(true) }, 'With pictures')));
+    });
+    if (pictures == null) return;
+  }
+  try {
+    const r = await api.exportEntryDocx(id, { pictures });
+    if (r && r.file) toast('Saved as a Word document: ' + String(r.file).split(/[\\/]/).pop());
+  } catch (x) { toast('Couldn’t export: ' + x.message); diag('Export to Word: ' + x.message); }
+}
+$('#wordBtn').onclick = () => exportWord();
+
 /**
  * The entry as WordPress blocks, so it stays editable in the block editor: paragraphs, headings, lists, quotes
  * (with the writer as the citation), separators and images. Photos become ⟦img:N:url⟧ / ⟦img:N:id⟧ placeholders
@@ -5032,6 +5058,7 @@ $('#moreBtn').addEventListener('click', () => {
     if (writing) {
       pop.append(el('p', { class: 'menu-info' }, [$('#saveState').textContent, $('#wordCount').textContent].filter(Boolean).join(' · ')));
       pop.append(item('Write by hand', () => handwrite()));
+      pop.append(item('Export to Word', () => exportWord()));
       if (!$('#wpBtn').hidden) pop.append(item('Post to WordPress', () => $('#wpBtn').click()));
       if (!$('#studyBtn').hidden) pop.append(item('Reflect in Bible study', () => $('#studyBtn').click()));
       pop.append(item(isNote() ? 'Delete this note' : 'Delete this entry', () => $('#deleteBtn').click(), 'danger'), el('hr'));

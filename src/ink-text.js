@@ -14,9 +14,12 @@
  */
 const { MODEL_RE } = require('./study/openrouter');
 
-const DEFAULT_INK_MODEL = 'anthropic/claude-sonnet-5.5';
+// OpenRouter's alias for Google's newest Gemini Flash: strong at reading handwriting for a fraction of a cent a page,
+// and a retired snapshot never breaks it. Claude Sonnet is offered for pages Flash can't make out.
+const DEFAULT_INK_MODEL = '~google/gemini-flash-latest';
 const INK_MODELS = [
-  { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5', note: 'Best at hard-to-read handwriting. About 1–3¢ a page.' },
+  { id: '~google/gemini-flash-latest', name: 'Gemini Flash (newest)', note: 'Cheapest that reads messy handwriting well. Well under 1¢ a page.' },
+  { id: 'anthropic/claude-sonnet-5.5', name: 'Claude Sonnet 5.5', note: 'For pages Gemini Flash struggles with. About 1–3¢ a page.' },
 ];
 const MAX_IMAGES = 12, MAX_IMAGE = 6e6, MAX_WORDS = 300;
 const IMAGE_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
@@ -96,7 +99,7 @@ function registerInkText({ handle, study, readSettings, writeSettings }) {
     if (rid) running.set(rid, ctrl);
     try {
       const r = await study.or.chat({ model: s.model, messages: messages(images, { words: s.words, title: opts.title }),
-        maxTokens: 4000 + 1500 * images.length, temperature: 0.2, reasoning: 'medium', privateHosts: s.privateHosts, signal: ctrl.signal });
+        maxTokens: 4000 + 1500 * images.length, temperature: 0.2, reasoning: 'low', privateHosts: s.privateHosts, signal: ctrl.signal });
       const text = tidyReply(r.text);
       return { text, unsure: countUnsure(text), model: r.model, cost: r.usage.cost, cut: !!r.cut };
     } finally { if (rid) running.delete(rid); }

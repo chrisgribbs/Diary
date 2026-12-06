@@ -33,7 +33,7 @@ const { registerInkText, messages, tidyReply, countUnsure, cleanWords, DEFAULT_I
   const r = await handlers.get('ink:transcribe')([img], { title: 'Today' });
   assert.equal(r.text, 'Thank you Lord for ⟦Sarah⟧ and the ⟦?⟧.');
   assert.equal(r.unsure, 2);
-  assert.equal(sent.model, DEFAULT_INK_MODEL, 'Claude Sonnet by default');
+  assert.equal(sent.model, DEFAULT_INK_MODEL, 'Gemini Flash by default');
   assert.equal(sent.privateHosts, true);
   assert.ok(sent.temperature <= 0.3);
   await assert.rejects(handlers.get('ink:transcribe')(['javascript:alert(1)']), /couldn’t be prepared/);

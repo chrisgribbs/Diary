@@ -13,7 +13,7 @@ function crc32(buf) { let c = -1; for (let i = 0; i < buf.length; i++) c = CRC[(
 function zip(files) {
   const parts = [], central = []; let off = 0;
   for (const [name, text] of files) {
-    const data = Buffer.from(text, 'utf8'), packed = zlib.deflateRawSync(data), nm = Buffer.from(name), crc = crc32(data);
+    const data = Buffer.isBuffer(text) ? text : Buffer.from(text, 'utf8'), packed = zlib.deflateRawSync(data), nm = Buffer.from(name), crc = crc32(data);
     const h = Buffer.alloc(30);
     h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8);
     h.writeUInt32LE(crc, 14); h.writeUInt32LE(packed.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(nm.length, 26);
@@ -41,7 +41,7 @@ const classesOf = attrs => ((/\bclass\s*=\s*"([^"]*)"/i.exec(attrs || '') || [])
  * `first` marks a paragraph that opens a section (after a heading, a quotation, a list, a break or the start),
  * which a book sets without a first-line indent. `br: 'page'` is a page break, style 'Break' a scene break.
  */
-function paragraphs(html) {
+function paragraphs(html, { images = false } = {}) {
   const out = [];
   let cur = null, style = 'Normal', list = [], quoteCls = [], after = true;   // `after`: the next paragraph opens a section
   const fmt = { b: 0, i: 0, u: 0, s: 0, sup: 0, sub: 0 };
@@ -71,6 +71,11 @@ function paragraphs(html) {
     else if (tag === 'sup') fmt.sup += close ? -1 : 1;
     else if (tag === 'sub') fmt.sub += close ? -1 : 1;
     else if (tag === 'br') { if (cur) cur.runs.push({ br: true }); }
+    else if (tag === 'img') {
+      if (!images || close) continue;
+      const src = (/\bsrc\s*=\s*"([^"]*)"/i.exec(m[3]) || [])[1] || '';
+      end(); out.push({ style: 'Picture', runs: [], image: { src, ink: /\bdata-ink\s*=/i.test(m[3]) } }); after = true;
+    }
     else if (tag === 'hr') {
       end();
       out.push(cls.includes('pb') ? { style: 'Normal', runs: [{ page: true }], pageBreak: true } : { style: 'Break', runs: [{ text: '*   *   *' }] });
@@ -92,7 +97,7 @@ function paragraphs(html) {
     const r = p.runs.filter(x => !x.br && !x.page);
     if (r.length) { r[0].text = r[0].text.replace(/^\s+/, ''); r[r.length - 1].text = r[r.length - 1].text.replace(/\s+$/, ''); }
   }
-  const kept = out.filter(p => p.pageBreak || p.style === 'Poem' || p.runs.some(r => r.br || r.text));
+  const kept = out.filter(p => p.image || p.pageBreak || p.style === 'Poem' || p.runs.some(r => r.br || r.text));
   kept.forEach((p, n) => { if (p.style === 'Poem' && (!kept[n + 1] || kept[n + 1].style !== 'Poem')) p.endPoem = true; });   // space after a poem's last line
   return kept;
 }
@@ -167,4 +172,98 @@ function bookDocx(book) {
   ]);
 }
 
-module.exports = { bookDocx, paragraphs, zip, crc32 };
+// ---------- one journal entry or note as a Word document ----------
+// Its title and date, then the writing with its formatting. With `pictures`, handwritten pages and photos go in as
+// pictures too; without, only the text (including any typed copy of the handwriting) is kept.
+const EMU_CM = 360000;
+/** A picture from a data: URL → { bytes, ext, mime, w, h } (pixels), or null if Word can't show it. */
+function pictureOf(src) {
+  const m = /^data:image\/(png|jpe?g|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(String(src || ''));
+  if (!m) return null;
+  const bytes = Buffer.from(m[2], 'base64'), kind = m[1].toLowerCase().replace('jpg', 'jpeg');
+  let w = 0, h = 0;
+  if (kind === 'png' && bytes.length > 24 && bytes.readUInt32BE(12) === 0x49484452) { w = bytes.readUInt32BE(16); h = bytes.readUInt32BE(20); }
+  else if (kind === 'gif' && bytes.length > 10) { w = bytes.readUInt16LE(6); h = bytes.readUInt16LE(8); }
+  else if (kind === 'jpeg') {
+    for (let i = 2; i + 9 < bytes.length;) {
+      if (bytes[i] !== 0xFF) { i++; continue; }
+      const mk = bytes[i + 1];
+      if (mk >= 0xC0 && mk <= 0xCF && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC) { h = bytes.readUInt16BE(i + 5); w = bytes.readUInt16BE(i + 7); break; }
+      if (mk === 0xD8 || mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { i += 2; continue; }
+      i += 2 + bytes.readUInt16BE(i + 2);
+    }
+  }
+  if (!w || !h) return null;
+  return { bytes, ext: kind === 'jpeg' ? 'jpeg' : kind, mime: 'image/' + kind, w, h };
+}
+const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+function drawing(n, rid, cx, cy, name) {
+  return `<w:p><w:pPr><w:pStyle w:val="Picture"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="${esc(name)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="${esc(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** "Sunday 6 December 2026" from "2026-12-06" (no Intl: the phone's engine has no locale data). */
+function longDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return `${DAYS[d.getUTCDay()]} ${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}`;
+}
+
+/** entry: { title, date, html, tags? }; pictures: include handwriting and photos. Returns the .docx as a Buffer. */
+function entryDocx(entry, { pictures = false } = {}) {
+  const L = { ...Book.LAYOUT };
+  const [pw, ph] = Book.PAGES[L.page], margin = Book.MARGINS[L.margins];
+  const maxW = (pw - 2 * margin) * EMU_CM, maxH = (ph - 2 * margin - 1) * EMU_CM;
+  const date = longDate(entry.date);
+  const title = String(entry.title || '').trim() || date || 'Journal entry';
+  const body = [plain('Title', title)];
+  // the date under the title, unless the title is the date already (an untitled entry's is, in any wording)
+  const [y, mo] = String(entry.date || '').split('-');
+  const titleIsDate = date && title.includes(y) && title.toLowerCase().includes(MONTHS[+mo - 1].toLowerCase());
+  if (date && !titleIsDate) body.push(plain('Subtitle', date));
+  const media = [];
+  for (const p of paragraphs(entry.html, { images: pictures })) {
+    if (!p.image) { body.push(para(p.style, p.runs, p, L)); continue; }
+    const pic = pictureOf(p.image.src);
+    if (!pic) continue;
+    // a handwritten page is drawn the width of the page; a photo at its own size (96 per inch), never wider than the text
+    let cx = p.image.ink ? maxW : Math.min(maxW, pic.w / 96 * 2.54 * EMU_CM);
+    let cy = cx * pic.h / pic.w;
+    if (cy > maxH) { cx *= maxH / cy; cy = maxH; }
+    const n = media.length + 1, rid = 'rIdImg' + n;
+    media.push({ name: `image${n}.${pic.ext}`, rid, pic });
+    body.push(drawing(n, rid, Math.round(cx), Math.round(cy), p.image.ink ? 'Handwriting' : 'Photo'));
+  }
+  if (Array.isArray(entry.tags) && entry.tags.length) body.push(plain('Tags', entry.tags.map(t => '#' + t).join('  ')));
+  const m = cmTw(margin);
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document ${NS}><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="${cmTw(pw)}" w:h="${cmTw(ph)}"/><w:pgMar w:top="${m}" w:right="${m}" w:bottom="${m}" w:left="${m}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  // the book's styles, but a journal page: the title at the top of the page, on the left
+  const styles = stylesXml(L)
+    .replace('<w:spacing w:before="2400" w:after="240"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>', '<w:spacing w:before="0" w:after="60"/><w:ind w:firstLine="0"/>')
+    .replace(/(w:styleId="Subtitle">.*?<w:pPr>)<w:ind w:firstLine="0"\/><w:jc w:val="center"\/>/, '$1<w:ind w:firstLine="0"/><w:spacing w:after="360"/>')
+    .replace('</w:styles>', '<w:style w:type="paragraph" w:styleId="Picture"><w:name w:val="Picture"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/></w:pPr></w:style>'
+      + '<w:style w:type="paragraph" w:styleId="Tags"><w:name w:val="Tags"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="360"/></w:pPr><w:rPr><w:color w:val="666666"/><w:sz w:val="20"/></w:rPr></w:style></w:styles>');
+  const exts = [...new Set(media.map(x => x.pic.ext))];
+  return zip([
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map(e => `<Default Extension="${e}" ContentType="image/${e}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`],
+    ['docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(title)}</dc:title><dc:creator>WellWrite</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`],
+    ['word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${media.map(x => `<Relationship Id="${x.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${x.name}"/>`).join('')}</Relationships>`],
+    ['word/styles.xml', styles],
+    ['word/document.xml', documentXml],
+    ...media.map(x => ['word/media/' + x.name, x.pic.bytes]),
+  ]);
+}
+/** A file name for an entry's Word document: its title (or date), without characters Windows won't allow. */
+function entryFileName(entry) {
+  const t = String(entry.title || '').replace(/[\\/:*?"<>|#&%'’]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
+  return (t || `Journal ${String(entry.date || '').slice(0, 10)}`.trim()) + '.docx';
+}
+
+module.exports = { bookDocx, entryDocx, entryFileName, longDate, pictureOf, paragraphs, zip, crc32 };
