@@ -118,6 +118,11 @@ contextBridge.exposeInMainWorld('wellwrite', {
   onPrayerOpen: fn => ipcRenderer.on('prayer:open', (_e, key) => fn(key)),
   onPrayerRing: fn => ipcRenderer.on('prayer:ring', () => fn()),
   onPrayerSettings: fn => ipcRenderer.on('prayer:settings', () => fn()),
+  // Handwriting to typed text (src/ink-text.js)
+  inkTranscribe: (images, opts) => call('ink:transcribe', images, opts),
+  inkCancel: rid => call('ink:cancel', rid),
+  inkSettings: () => call('ink:settings'),
+  inkLearn: words => call('ink:learn', words),
   // Bible study (src/study)
   studyStatus: () => call('study:status'),
   studySetKey: key => call('study:setKey', key),

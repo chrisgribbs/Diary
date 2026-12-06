@@ -592,6 +592,7 @@ async function renderStudySettings(box, reopen) {
         if (await confirmDialog({ title: 'Clear your study history?', text: 'Studies you saved to your journal stay there.', ok: 'Clear', danger: true })) { await api.studyClearHistory(); toast('Study history cleared'); }
       } }, 'Clear')));
   drawLib();
+  if (typeof renderInkSettings === 'function') renderInkSettings(box);
 }
 let studyDownloading = null;
 if (api.onStudyDownload) api.onStudyDownload(p => {

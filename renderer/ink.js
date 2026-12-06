@@ -140,6 +140,41 @@
     }
     return c.toDataURL('image/png');
   }
+  /** The handwriting as an AI model should see it, to type it out: black ink on white, every colour black, blank
+   *  stretches closed up, cut into pictures no taller than about a page where there's a gap between lines. */
+  function scan(page) {
+    if (!page.strokes.length) return [];
+    const spans = page.strokes.map(k => { const ys = k.pts.map(q => q.y); return [Math.min(...ys) - k.s - 16, Math.max(...ys) + k.s + 16, k]; })
+      .sort((a, b) => a[0] - b[0]);
+    const bands = [];
+    for (const [a, b, k] of spans) {
+      const last = bands[bands.length - 1];
+      if (last && a <= last.b + LINE) { last.b = Math.max(last.b, b); last.ks.push(k); }
+      else bands.push({ a: Math.max(0, a), b, ks: [k] });
+    }
+    let y = 0;
+    for (const band of bands) { band.shift = y - band.a; y += band.b - band.a + LINE / 2; }
+    const scale = 1.2, H = Math.ceil(y * scale), Wpx = Math.round(W * scale);
+    const c = document.createElement('canvas'); c.width = Wpx; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, Wpx, H);
+    const black = COLOURS.map(() => '#000');
+    for (const band of bands) { ctx.setTransform(scale, 0, 0, scale, 0, band.shift * scale); band.ks.forEach(k => drawStroke(ctx, k, 0, black)); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // rows with no ink, where a cut won't go through writing
+    const px = ctx.getImageData(0, 0, Wpx, H).data, blank = new Uint8Array(H);
+    for (let r = 0; r < H; r++) { let ink = false; for (let i = r * Wpx * 4, e = i + Wpx * 4; i < e; i += 16) if (px[i] < 200) { ink = true; break; } blank[r] = ink ? 0 : 1; }
+    const MAXH = Math.round(PAGE * scale), out = [];
+    for (let top = 0; top < H;) {
+      let end = Math.min(H, top + MAXH);
+      if (end < H) { let cut = end; while (cut > top + MAXH / 2 && !blank[cut]) cut--; if (cut > top + MAXH / 2) end = cut; }
+      const piece = document.createElement('canvas'); piece.width = Wpx; piece.height = end - top;
+      piece.getContext('2d').drawImage(c, 0, top, Wpx, end - top, 0, 0, Wpx, end - top);
+      out.push(piece.toDataURL('image/jpeg', 0.85));
+      top = end;
+    }
+    return out;
+  }
   /** Redraw a handwritten picture already in an entry (pages from before 1.37 were kept on ruled paper). */
   async function refresh(img) {
     try { const page = await decode(img.getAttribute('data-ink')); if (page.strokes.length) img.src = picture(page); } catch {}
@@ -187,6 +222,8 @@
       const clearBtn = el('button', { type: 'button', class: 'ink-text', onclick: clearAll }, 'Clear');
       const pageBtn = el('button', { type: 'button', class: 'ink-text ink-page-btn', title: 'Add a page', onclick: () => addPage(true), html: IC.page + '<span>Add a page</span>' });
       const hint = el('span', { class: 'ink-hint' });
+      // Done, then the handwriting is read by AI and typed out below it (app.js typeOut)
+      const typeBtn = el('button', { type: 'button', class: 'ink-text ink-type-btn', title: 'Keep the handwriting and add a typed copy below it (uses your OpenRouter key)', onclick: () => finish('type') }, 'Type it out');
       const canvas = el('canvas', { class: 'ink-canvas', 'aria-label': 'Handwriting page' });
       const moreBtn = el('button', { type: 'button', class: 'ink-more', onclick: () => addPage(true), html: IC.page + '<span>Add a page</span>' });
       const head = title ? el('div', { class: 'ink-head' }, el('div', { class: 'ink-title' }, title), el('div', { class: 'ink-sub' }, 'Writing by hand')) : null;
@@ -202,6 +239,7 @@
           hint,
           el('div', { class: 'ink-group ink-end' },
             existing ? el('button', { type: 'button', class: 'ink-text danger', onclick: () => finish('delete') }, 'Delete page') : null,
+            typeBtn,
             el('button', { type: 'button', class: 'btn-plain', onclick: () => finish(null) }, 'Cancel'),
             el('button', { type: 'button', class: 'btn-ink', onclick: () => finish('done') }, 'Done'))),
         scroller);
@@ -222,7 +260,7 @@
         swatches.forEach((b, i) => { b.classList.toggle('on', i === colour && !erasing); b.style.setProperty('--c', look.inks[i]); });
         sizes.forEach((b, i) => b.classList.toggle('on', i === size && !erasing));
         undoBtn.disabled = !undoStack.length; redoBtn.disabled = !redoStack.length;
-        clearBtn.disabled = !page.strokes.length;
+        clearBtn.disabled = typeBtn.disabled = !page.strokes.length;
         const n = pageCount(page.h), full = n >= MAX_PAGES;
         pageBtn.disabled = moreBtn.disabled = full;
         moreBtn.lastChild.textContent = full ? `${MAX_PAGES} pages is the most for one piece of handwriting. Press Done, then write by hand again to carry on.` : 'Add a page';
@@ -466,10 +504,11 @@
         closing = true;
         let result = null;
         if (how === 'delete') result = 'delete';
-        else if (how === 'done') {
+        else if (how === 'done' || how === 'type') {
           if (!page.strokes.length) result = existing ? 'delete' : null;
-          else if (!changed && existing) result = null;
+          else if (!changed && existing) result = how === 'type' ? { same: true } : null;
           else result = { dataUrl: picture(page), ink: await encode(page) };
+          if (result && result !== 'delete' && how === 'type') result.typeOut = true;
         }
         ro.disconnect(); penPad(false); behind.forEach(n => { n.inert = false; });
         scheme.removeEventListener('change', onScheme);
@@ -483,5 +522,5 @@
     });
   }
 
-  window.WellWriteInk = { open, encode, decode, picture, refresh, PREFIX, PAGE };
+  window.WellWriteInk = { open, encode, decode, picture, scan, refresh, PREFIX, PAGE };
 })();

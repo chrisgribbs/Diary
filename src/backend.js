@@ -18,6 +18,7 @@ const { Sync } = require('./sync');
 const prayer = require('./prayer');
 const { BackupManager, suggestFolders } = require('./backup');
 const { registerStudy } = require('./study/devotional');
+const { registerInkText } = require('./ink-text');
 const { MODEL_RE } = require('./study/openrouter');
 
 const ROOT = path.join(__dirname, '..');
@@ -30,6 +31,8 @@ const DEFAULT_SETTINGS = {
   prayerBell: false, prayerTimes: {}, prayerHoursOn: {}, prayerDays: 'every', prayerSound: 'bell', prayerMutedOn: '', startWithWindows: false, prayerTrayTold: false,
   // Bible study (src/study), per device. The journal is never sent to the AI unless studyJournal is on.
   studyModel: '', studyMode: 'devotional', studyLength: 'standard', studyJournal: false, studyPrivateHosts: true,
+  // handwriting to typed text (ink-text.js): the model that reads it, and the person's own words (one per line)
+  inkModel: '', inkWords: '',
 };
 const CHOICES = {
   theme: ['system', 'light', 'dark'],
@@ -91,7 +94,8 @@ function createBackend(platform) {
         clean[k] = v; continue;
       }
       if (k === 'prayerMutedOn' && s[k] && !/^\d{4}-\d{2}-\d{2}$/.test(s[k])) continue;
-      if (k === 'studyModel' && s[k] && !MODEL_RE.test(s[k])) continue;
+      if ((k === 'studyModel' || k === 'inkModel') && s[k] && !MODEL_RE.test(s[k])) continue;
+      if (k === 'inkWords') { clean[k] = String(s[k]).slice(0, 20000); continue; }
       if (k === 'shareName') { clean[k] = String(s[k]).replace(/\s+/g, ' ').trim().slice(0, 80); continue; }
       clean[k] = s[k];
     }
@@ -386,6 +390,8 @@ function createBackend(platform) {
     openRouterBase: platform.openRouterBase || null, libraryRelease: platform.libraryRelease || null });
   // The OpenRouter key syncs with the journal: share this device's key (or take the journal's) whenever the journal
   // is opened, and before and after every sync, so it reaches the other devices without visiting Bible study first.
+  // Handwriting to typed text uses the same OpenRouter key
+  registerInkText({ handle, study, readSettings, writeSettings: s => writeSettings(s, { internal: true }) });
   function shareStudyKey() { try { if (vault.isUnlocked()) study.shareKey(); } catch {} }
   const runSync = sync.run.bind(sync);
   sync.run = async (...a) => { shareStudyKey(); try { return await runSync(...a); } finally { shareStudyKey(); } };

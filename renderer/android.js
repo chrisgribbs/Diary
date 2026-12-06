@@ -262,6 +262,10 @@
     onPrayerRing: () => {},        // Android's notification rings the bell itself
     onPrayerSettings: fn => on('prayer:settings', fn),
     // Bible study (src/study)
+    inkTranscribe: (images, opts) => engine('ink:transcribe', images, opts),
+    inkCancel: rid => engine('ink:cancel', rid),
+    inkSettings: () => engine('ink:settings'),
+    inkLearn: words => engine('ink:learn', words),
     studyStatus: () => engine('study:status'),
     studySetKey: key => engine('study:setKey', key),
     studyForgetKey: () => engine('study:forgetKey'),
