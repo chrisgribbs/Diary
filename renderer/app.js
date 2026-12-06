@@ -3794,7 +3794,7 @@ async function handwrite(img = null) {
       return;
     }
     if (r.same) { if (img && body.contains(img)) typeOut(img); return; }
-    if (img && body.contains(img)) { img.src = r.dataUrl; img.setAttribute('data-ink', r.ink); markDirty(); }
+    if (img && body.contains(img)) { img.src = r.dataUrl; img.setAttribute('data-ink', r.ink); img.setAttribute('alt', 'Handwritten page'); markDirty(); }   // changed: its typed copy may be out of date
     else {
       body.focus();
       if (range) { sel.removeAllRanges(); sel.addRange(range); }
@@ -3819,7 +3819,16 @@ function showAddBar() {
   const typingNow = document.activeElement === body;
   $('#addType').classList.toggle('on', typingNow);
   $('#addInk').classList.toggle('after-ink', !!inkLast && !typingNow);
+  $('#addOut').hidden = !inkToTypeOut();
 }
+/** The handwritten page Type it out works on: the first without a typed copy under it, or else the last one. */
+function inkToTypeOut() {
+  return [...body.querySelectorAll('img[data-ink]')].find(i => !isTypedOut(i)) || null;
+}
+/** A handwritten page with a typed copy (Type it out) is marked in its description, which is kept and synced. */
+const TYPED_ALT = 'Handwritten page (typed out)';
+const isTypedOut = img => img.getAttribute('alt') === TYPED_ALT;
+$('#addOut').addEventListener('click', () => { const img = inkToTypeOut(); if (img) typeOut(img); });
 $('#addType').addEventListener('mousedown', e => e.preventDefault());
 $('#addType').addEventListener('click', () => {
   caretToEnd();
@@ -3959,8 +3968,19 @@ async function renderNotesView() {
       const doc = new DOMParser().parseFromString(clean(html), 'text/html');
       const ink = doc.querySelector('img[data-ink]');
       const text = (m.text || '').replace(/\s+/g, ' ').trim();
-      if (text) b.append(el('p', {}, text.length > 320 ? text.slice(0, 318).replace(/\s+\S*$/, '') + '…' : text));
-      if (ink) b.append(el('img', { class: 'nv-ink', src: ink.getAttribute('src'), alt: 'Handwritten' }));
+      // the writing as it's laid out (paragraphs, points, headings), its first few lines; the handwriting itself only
+      // when there's no typed copy, shown the width of the card from the top, so it reads like the page
+      if (text) {
+        const keep = doc.body.cloneNode(true);
+        keep.querySelectorAll('img, details, hr, figure').forEach(n => n.remove());
+        keep.querySelectorAll('a').forEach(a => a.replaceWith(...a.childNodes));
+        [...keep.children].slice(10).forEach(n => n.remove());
+        [...keep.querySelectorAll('p, li, h1, h2, h3, h4, blockquote')].forEach(n => { if (!n.textContent.trim()) n.remove(); });
+        b.append(el('div', { class: 'nv-card-rich' }, ...keep.childNodes));
+      }
+      // handwriting that hasn't been typed out (a typed copy sits right under its page) still shows
+      const untyped = [...doc.querySelectorAll('img[data-ink]')].find(i => !isTypedOut(i));
+      if (untyped) b.append(el('div', { class: 'nv-ink-wrap' }, el('img', { class: 'nv-ink', src: untyped.getAttribute('src'), alt: 'Handwritten' })));
       if (!text && !ink) b.append(el('p', { class: 'nv-muted' }, m.images ? 'Photos' : 'Empty note'));
       const bits = [];
       if (m.ink) bits.push(m.ink === 1 ? 'handwritten' : `${m.ink} handwritten pages`);

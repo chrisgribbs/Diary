@@ -1226,6 +1226,7 @@ textarea.title { resize: none; overflow: hidden; display: block; width: 100%; bo
 @media (max-width: 700px) { .ink-hint { display: none; } .ink-bar { gap: 4px 8px; padding: 6px 8px; } }
 
 /* Handwriting to typed text (ink-text.js): the check screen */
+.add-bar .add-out[hidden] { display: none; }
 .ink-type-btn { color: var(--ink); border: 1px solid var(--rule); }
 .it-pad { position: fixed; inset: 0; z-index: 61; display: flex; flex-direction: column; background: var(--paper); }
 .it-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
@@ -1671,7 +1672,14 @@ body.listening .readview { padding-bottom: 96px; }
 .nv-card-title { font: 600 18px/1.3 var(--serif); margin-bottom: 4px; }
 .nv-card-body p { margin: 0; line-height: 1.55; font-family: var(--serif); font-size: 16px; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .nv-card-body .nv-muted { color: var(--pencil); font-family: inherit; font-size: 14px; }
-.nv-ink { display: block; width: 100%; max-height: 160px; object-fit: contain; object-position: left top; margin-top: 6px; }
+.nv-card-rich { max-height: 10.5em; overflow: hidden; font: 16px/1.5 var(--serif); -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.nv-card-rich > :first-child { margin-top: 0; }
+.nv-card-rich p, .nv-card-rich h2, .nv-card-rich h3 { margin: 0 0 .3em; }
+.nv-card-rich h2, .nv-card-rich h3 { font-size: 16.5px; font-weight: 600; }
+.nv-card-rich ul, .nv-card-rich ol { margin: 0 0 .3em; padding-left: 1.3em; }
+.nv-card-rich li { margin: 0; }
+.nv-ink-wrap { max-height: 230px; overflow: hidden; margin-top: 4px; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+.nv-ink { display: block; width: 100%; height: auto; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nv-ink { filter: invert(1) hue-rotate(180deg) brightness(.92); } }
 :root[data-theme="dark"] .nv-ink { filter: invert(1) hue-rotate(180deg) brightness(.92); }
 .nv-bits { margin-top: 6px; font-size: 12.5px; color: var(--pencil); }
@@ -1713,3 +1721,4 @@ body.writing .add-bar { display: none; }
   .nv-big { padding: 14px 8px; flex-direction: column; gap: 6px; font-size: 15px; }
   .note-back { margin: -6px 0 10px -6px; }
 }
+.nv-card-rich p { display: block; -webkit-line-clamp: unset; overflow: visible; }

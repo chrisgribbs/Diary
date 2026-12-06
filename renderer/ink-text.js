@@ -19,7 +19,8 @@ function inkTextHtml(text, { marks = true } = {}) {
     for (const l of lines) {
       const li = /^\s*[-•*]\s+/.test(l);
       if (!run || run.li !== li) out.push(run = { li, lines: [] });
-      run.lines.push(li ? l.replace(/^\s*[-•*]\s+/, '') : l);
+      // the bullet stands for an arrow or star the writer started the point with
+      run.lines.push(li ? l.replace(/^\s*[-•*]\s+/, '').replace(/^(→|->|=>|\*)\s*/, '') : l);
     }
     return out.map(r => r.li ? '<ul>' + r.lines.map(l => `<li>${line(l)}</li>`).join('') + '</ul>' : `<p>${r.lines.map(line).join('<br>')}</p>`).join('');
   }).join('');
@@ -110,7 +111,8 @@ async function typeOut(img) {
     if (!body.contains(img)) { toast('The handwriting was removed, so the typed copy wasn’t added'); return; }
     const block = img.parentElement === body ? img : img.closest('#body > *') || img;
     block.insertAdjacentHTML('afterend', html);
-    markDirty(); updateCounts();
+    img.setAttribute('alt', TYPED_ALT);
+    markDirty(); updateCounts(); showAddBar();
     try { await saveNow(); } catch {}
     toast('Typed copy added below the handwriting');
     if (learned.length) { try { await api.inkLearn(learned); } catch {} }
