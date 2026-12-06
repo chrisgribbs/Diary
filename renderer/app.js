@@ -974,14 +974,35 @@ async function exportWord() {
   try { await saveNow(); } catch {}
   const id = state.current.id;
   const ink = body.querySelectorAll('img[data-ink]').length, photos = body.querySelectorAll(PHOTO).length;
+  const untyped = [...body.querySelectorAll('img[data-ink]')].filter(i => !isTypedOut(i));
+  const hasText = !!body.innerText.trim();
   let pictures = false;
-  if (ink || photos) {
+  // Handwriting not typed out yet: offer to type it out first (the AI reads it, you check it), then export the
+  // typed notes. "Typed text only" would otherwise leave it out, and with nothing typed, give an empty document.
+  if (untyped.length) {
+    const how = await openDialog((f, done) => {
+      f.append(el('h2', {}, 'Export to Word'),
+        el('p', {}, untyped.length === 1 ? 'This handwriting hasn’t been typed out yet. Type it out first, so the Word document has your notes as text?'
+          : `${untyped.length} handwritten pages haven’t been typed out yet. Type them out first, so the Word document has your notes as text?`),
+        el('p', { class: 'set-intro' }, 'Typing out uses AI with your OpenRouter key; you check the words before anything is added.'),
+        el('div', { class: 'actions' },
+          el('button', { type: 'button', class: 'btn-plain', onclick: () => done(null) }, 'Cancel'),
+          el('button', { type: 'button', class: 'btn-plain', onclick: () => done('pictures') }, 'Handwriting as pictures'),
+          el('button', { type: 'button', class: 'btn-ink', autofocus: true, onclick: () => done('type') }, 'Type it out, then export')));
+    });
+    if (!how) return;
+    if (how === 'type') {
+      for (const img of untyped) { if (!body.contains(img) || !(await typeOut(img))) { toast('Not exported: the handwriting wasn’t typed out'); return; } }
+      try { await saveNow(); } catch {}
+      pictures = false;
+    } else pictures = true;
+  } else if (ink || photos) {
     const what = [ink ? 'handwriting' : '', photos ? (photos === 1 ? 'a photo' : 'photos') : ''].filter(Boolean).join(' and ');
     pictures = await openDialog((f, done) => {
       f.append(el('h2', {}, 'Export to Word'), el('p', {}, `This ${isNote() ? 'note' : 'entry'} has ${what}. Put ${ink && !photos ? 'it' : 'them'} in the Word document as pictures, or keep just the typed text?`),
         el('div', { class: 'actions' },
           el('button', { type: 'button', class: 'btn-plain', onclick: () => done(null) }, 'Cancel'),
-          el('button', { type: 'button', class: 'btn-plain', onclick: () => done(false) }, 'Typed text only'),
+          hasText ? el('button', { type: 'button', class: 'btn-plain', onclick: () => done(false) }, 'Typed text only') : null,
           el('button', { type: 'button', class: 'btn-ink', autofocus: true, onclick: () => done(true) }, 'With pictures')));
     });
     if (pictures == null) return;
