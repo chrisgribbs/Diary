@@ -1,0 +1,73 @@
+09:31:12 webview at { x: 0, y: 128 } dpr 2.625
+09:31:14 PASS Back puts the keyboard away
+09:31:14 PASS journal open
+09:31:15 PASS tapping Bible opens it
+09:31:17 PASS tapping Week opens it
+09:31:18 PASS tapping Photos opens it
+09:31:20 PASS tapping Journal opens it
+09:31:25 PASS › goes to the next chapter (Psalm 23Psalm 23 ▾ → Psalm 24Psalm 24 ▾)
+09:31:27 PASS ‹ goes back
+09:31:29 PASS swiping left goes to the next chapter (Psalm 24Psalm 24 ▾)
+09:31:31 PASS swiping right goes back
+09:31:32 PASS tapping the chapter name opens “Choose a passage”
+09:31:34 PASS Close closes “Choose a passage”
+09:31:37 PASS tapping Genesis shows its chapters
+09:31:39 PASS tapping 3 opens Genesis 3
+09:31:44 PASS Ruth 2 opens
+09:31:46 PASS the button at the end goes on to Ruth 3
+09:31:47 PASS the version ▾ opens the list
+09:31:49 PASS choosing a version closes the list
+09:31:54 PASS tapping a verse selects it
+09:31:55 PASS Back clears the chosen verse and stays in the Bible
+09:31:57 PASS Search opens
+09:32:01 PASS searching shows results
+09:32:04 PASS Plans opens
+09:32:05 PASS back to Read
+09:32:08 PASS Back from Photos goes to the journal
+09:32:09 PASS + starts a new entry
+09:32:12 PASS while writing, the formatting buttons sit above the keyboard
+09:32:14 PASS a formatting button keeps the cursor in the entry
+09:32:16 PASS putting the keyboard away brings the bottom bar back
+09:32:18 PASS ⋯ opens the menu
+09:32:20 PASS ⋯ → Settings opens Settings
+09:32:21 PASS and Done closes it
+09:32:23 PASS the menu button opens the sidebar
+09:32:27 PASS the sidebar tabs keep it open
+09:32:32 PASS tapping an entry opens it and closes the sidebar
+09:32:40 PASS Settings opens
+09:32:40 PASS Settings starts with the list of sections
+09:32:41 PASS Settings: general opens
+09:32:42 PASS   Back returns to the list
+09:32:44 PASS Settings: readings opens
+09:32:45 PASS   Back returns to the list
+09:32:46 PASS Settings: bible opens
+09:32:48 PASS   ‹ Settings returns to the list
+09:32:49 PASS Settings: privacy opens
+09:32:50 PASS   Back returns to the list
+09:32:52 PASS Settings: backups opens
+09:32:53 PASS   Back returns to the list
+09:32:54 PASS Settings: wordpress opens
+09:32:55 PASS   Back returns to the list
+09:32:57 PASS Settings: about opens
+09:32:57 PASS   Back returns to the list
+09:32:59 PASS Done closes Settings
+09:33:01 PASS tapping a photo opens it, with Delete photo
+09:33:01 PASS …without bringing up the keyboard
+09:33:03 PASS Delete photo asks first
+09:33:06 PASS Close closes the photo
+09:33:08 PASS the category button opens its menu
+09:33:11 update progress: [{"downloading":true,"progress":0.99},{"downloading":true,"progress":1},{"error":"Couldn’t download the update: it isn’t signed by WellWrite"}]
+09:33:11 PASS the app downloads an update itself and checks who signed it
+09:33:13 scheduled: {"mutedDay":""}
+09:33:53 notifications:  NotificationRecord(0x057de54c: pkg=com.chrisgribble.wellwrite user=UserHandle{0} id=7 tag=null importance=3 key=0|com.chrisgribble.wellwrite|7|null|10192: Notification(channel=prayer_bell_3 shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x18 color=0x00000000 category=reminder actions=2 vis=PRIVATE)) android.title=String (Midday prayer) Failed to write while dumping serv
+09:33:53 PASS the bell rings from the alarm clock with WellWrite in the background
+09:34:01 PASS tapping the bell opens Pause for prayer
+09:34:12 PASS “Mute today” on the notification mutes the bell in WellWrite too
+09:34:15 PASS swiping right on an entry goes to the one before (Swipe one)
+09:34:17 PASS swiping left goes to the next
+09:34:19 PASS and the next
+09:34:20 PASS Back on an older entry goes to today
+09:34:22 PASS one Back on today stays, and says to swipe again
+09:34:24 PASS a second Back leaves WellWrite
+09:34:33 PASS a bell tapped while WellWrite was closed opens the prayer (or “unlock to pray”)
+09:34:33 ALL TAP CHECKS PASSED
