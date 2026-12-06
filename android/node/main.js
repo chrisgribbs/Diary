@@ -77,6 +77,14 @@ function start(transport, dirs, opts = {}) {
     const count = vault.exportBackup(f);
     return toSave(f, `WellWrite backup ${stamp()}.wellwrite`, 'application/octet-stream', { count });
   });
+  handle('entry:exportDocx', (id, opts = {}) => {
+    const e = vault.get(String(id));
+    if (!e) throw new Error('Save the entry first');
+    const docx = require(SRC + '/docx');
+    const f = tmpFile('entry.docx');
+    fs.writeFileSync(f, docx.entryDocx(e, { pictures: !!(opts && opts.pictures) }));
+    return toSave(f, docx.entryFileName(e), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', {});
+  });
   handle('export:readable', () => {
     const f = tmpFile('journal.html');
     const count = vault.exportReadable(f, stripActive);

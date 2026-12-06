@@ -2,7 +2,7 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
-## 1.39.0 — Turn your handwriting into typed text
+## 1.39.0 — Turn your handwriting into typed text, and export to Word
 _6 December 2026_
 
 **New**
@@ -10,7 +10,8 @@ _6 December 2026_
 - Write by hand: a new Type it out button on the writing pad. AI reads your handwriting and adds a typed copy just below it, lightly tidied (spelling, punctuation and paragraphs) but in your own words. Your handwriting stays as it is.
 - Made for hard-to-read handwriting: the AI uses the sense of the sentence and your journal’s context (prayers, Bible references, the people you write about) to work out difficult words. Any word it isn’t sure of is highlighted for you to check against your writing before anything goes in. Tap a highlighted word to fix it.
 - It learns your words: names and words you correct are remembered and sent with later pages, so it gets better at reading you. You can add your own in Settings → Bible study → Your words.
-- It uses your OpenRouter key (the one Bible study uses) and Claude Sonnet 5.5 by default, about 1–3¢ a page; you can choose another model in Settings. Only the page of handwriting is sent, as plain black ink, and only to hosts that keep nothing.
+- Export to Word: any entry or note can now be saved as a Word document (.docx), with its title, date, formatting, lists and the typed copy of your handwriting. If it has handwriting or photos, choose whether they go in as pictures or you keep just the typed text. It’s at the bottom of the entry on a computer, and in the ⋯ menu on a phone or tablet.
+- It uses your OpenRouter key (the one Bible study uses) and Google’s Gemini Flash, the most economical model that reads messy handwriting well: well under 1¢ a page. If a page is too hard for it, choose Claude Sonnet 5.5 in Settings → Bible study. Only the page of handwriting is sent, as plain black ink, and only to hosts that keep nothing.
 
 ## 1.38.6 — Journal notes from earlier days are easy to find
 _5 December 2026_

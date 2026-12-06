@@ -220,6 +220,7 @@
     importBackup: (f, pw) => engine('backup:import', f, pw),
     restoreFresh: (f, pw) => engine('backup:restoreFresh', f, pw),
     exportReadable: async () => saved(await engine('export:readable')),
+    exportEntryDocx: async (id, opts) => saved(await engine('entry:exportDocx', id, opts)),
     openExternal: url => app('openUrl', { url: String(url) }),
     backupInfo: () => engine('backup:info'),
     backupNow: () => engine('backup:now'),

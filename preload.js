@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('wellwrite', {
   bookMove: (id, by) => call('book:move', id, by),
   bookReorder: ids => call('book:reorder', ids),
   bookExport: () => call('book:export'),
+  exportEntryDocx: (id, opts) => call('entry:exportDocx', id, opts),
   openExternal: url => call('shell:openExternal', url),
   backupInfo: () => call('backup:info'),
   backupNow: () => call('backup:now'),

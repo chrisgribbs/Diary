@@ -269,6 +269,21 @@ handle('book:export', async () => {
   return { file: r.filePath };
 });
 
+// One entry or note as a Word document (the typed text; with pictures, its handwriting and photos too).
+handle('entry:exportDocx', async (id, opts = {}) => {
+  const e = vault.get(String(id));
+  if (!e) throw new Error('Save the entry first');
+  const docx = require('./src/docx');
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Export as a Word document',
+    defaultPath: path.join(app.getPath('documents'), docx.entryFileName(e)),
+    filters: [{ name: 'Word document', extensions: ['docx'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, docx.entryDocx(e, { pictures: !!opts.pictures }));
+  return { file: r.filePath };
+});
+
 handle('export:readable', async () => {
   const r = await dialog.showSaveDialog(win, {
     title: 'Export a readable copy',
