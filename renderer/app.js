@@ -1013,6 +1013,57 @@ async function exportWord() {
   } catch (x) { toast('Couldn’t export: ' + x.message); diag('Export to Word: ' + x.message); }
 }
 $('#wordBtn').onclick = () => exportWord();
+$('#wordTopBtn').onclick = () => exportWord();
+
+/* ---------- copy the typed text, to paste into an email, a message or Word ---------- */
+/** The writing without its pictures: plain text (points as "• ", headings and paragraphs on their own lines) and
+ *  HTML (so Word and email keep the headings and lists). */
+function typedCopy(root = body) {
+  const c = root.cloneNode(true);
+  c.querySelectorAll('img, figure, details, hr').forEach(n => n.remove());
+  const lines = [];
+  const walk = (node, pre = '') => {
+    for (const n of node.children) {
+      const tag = n.tagName;
+      if (tag === 'UL' || tag === 'OL') { [...n.children].forEach((li, i) => { const t = li.innerText.trim(); if (t) lines.push(pre + (tag === 'OL' ? `${i + 1}. ` : '• ') + t); }); lines.push(''); }
+      else if (/^(P|H[1-6]|BLOCKQUOTE|DIV)$/.test(tag)) { const t = n.innerText.replace(/\n{3,}/g, '\n\n').trim(); if (t) lines.push(t, ''); }
+      else { const t = (n.innerText || '').trim(); if (t) lines.push(t, ''); }
+    }
+  };
+  document.body.append(Object.assign(c, { style: 'position:fixed;left:-9999px;top:0;width:600px' }));   // innerText needs layout
+  try { walk(c); } finally { c.remove(); }
+  const title = titleIn.value.trim();
+  const text = (title ? title + '\n\n' : '') + lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  c.removeAttribute('style');
+  const html = (title ? `<h2>${esc(title)}</h2>` : '') + clean(c.innerHTML);
+  return { text, html };
+}
+async function copyText() {
+  if (!state.current) return;
+  // handwriting not typed out yet: type it out first, so there's something to copy
+  const untyped = [...body.querySelectorAll('img[data-ink]')].filter(i => !isTypedOut(i));
+  if (untyped.length && !body.innerText.trim()) {
+    const go = await confirmDialog({ title: 'Copy text', text: 'This handwriting hasn’t been typed out yet. Type it out first, then copy it?', ok: 'Type it out' });
+    if (!go) return;
+    for (const img of untyped) if (!(await typeOut(img))) return;
+  }
+  const { text, html } = typedCopy();
+  if (!text.trim()) { toast('There’s no typed text to copy yet'); return; }
+  await toClipboard(text, html);
+  toast('Copied. Paste it anywhere.');
+}
+async function toClipboard(text, html) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
+    else await navigator.clipboard.writeText(text);
+  } catch {
+    // older phones: copy through a hidden box
+    const t = el('textarea', { style: 'position:fixed;left:-9999px;top:0' }); t.value = text; document.body.append(t); t.select();
+    try { document.execCommand('copy'); } finally { t.remove(); }
+  }
+}
+$('#copyTextBtn').onclick = () => copyText();
 
 /**
  * The entry as WordPress blocks, so it stays editable in the block editor: paragraphs, headings, lists, quotes
@@ -5099,6 +5150,7 @@ $('#moreBtn').addEventListener('click', () => {
     if (writing) {
       pop.append(el('p', { class: 'menu-info' }, [$('#saveState').textContent, $('#wordCount').textContent].filter(Boolean).join(' · ')));
       pop.append(item('Write by hand', () => handwrite()));
+      pop.append(item('Copy text', () => copyText()));
       pop.append(item('Export to Word', () => exportWord()));
       if (!$('#wpBtn').hidden) pop.append(item('Post to WordPress', () => $('#wpBtn').click()));
       if (!$('#studyBtn').hidden) pop.append(item('Reflect in Bible study', () => $('#studyBtn').click()));
