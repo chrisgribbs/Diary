@@ -5,6 +5,15 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.39.1', date: '2026-12-06', title: 'Notes that look like notes',
+    new: [
+      'Journal: a handwritten note’s card now shows your handwriting the full width of the card, from the top, instead of a tiny picture in the corner.',
+      'Type it out is now on the note’s bar too (beside Type and Write by hand), so you can turn a handwritten note into typed notes without opening the writing pad.',
+      'Once a note is typed out, its card shows the typed notes laid out as you wrote them: headings, points and questions, each on its own line.',
+      'Typing out keeps notes as notes: points you started with an arrow, star or dash become a tidy bulleted list, and points that ran onto a second line are joined back up.',
+    ],
+  },
+  {
     v: '1.39.0', date: '2026-12-06', title: 'Turn your handwriting into typed text, and export to Word',
     new: [
       'Write by hand: a new Type it out button on the writing pad. AI reads your handwriting and adds a typed copy just below it, lightly tidied (spelling, punctuation and paragraphs) but in your own words. Your handwriting stays as it is.',
