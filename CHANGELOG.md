@@ -2,6 +2,16 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.39.0 — Turn your handwriting into typed text
+_6 December 2026_
+
+**New**
+
+- Write by hand: a new Type it out button on the writing pad. AI reads your handwriting and adds a typed copy just below it, lightly tidied (spelling, punctuation and paragraphs) but in your own words. Your handwriting stays as it is.
+- Made for hard-to-read handwriting: the AI uses the sense of the sentence and your journal’s context (prayers, Bible references, the people you write about) to work out difficult words. Any word it isn’t sure of is highlighted for you to check against your writing before anything goes in. Tap a highlighted word to fix it.
+- It learns your words: names and words you correct are remembered and sent with later pages, so it gets better at reading you. You can add your own in Settings → Bible study → Your words.
+- It uses your OpenRouter key (the one Bible study uses) and Claude Sonnet 5.5 by default, about 1–3¢ a page; you can choose another model in Settings. Only the page of handwriting is sent, as plain black ink, and only to hosts that keep nothing.
+
 ## 1.38.6 — Journal notes from earlier days are easy to find
 _5 December 2026_
 

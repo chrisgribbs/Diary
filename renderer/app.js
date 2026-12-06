@@ -3767,15 +3767,18 @@ async function handwrite(img = null) {
       markDirty(); updateCounts(); toast('Handwritten page deleted');
       return;
     }
+    if (r.same) { if (img && body.contains(img)) typeOut(img); return; }
     if (img && body.contains(img)) { img.src = r.dataUrl; img.setAttribute('data-ink', r.ink); markDirty(); }
     else {
       body.focus();
       if (range) { sel.removeAllRanges(); sel.addRange(range); }
       else { const end = document.createRange(); end.selectNodeContents(body); end.collapse(false); sel.removeAllRanges(); sel.addRange(end); }
       exec('insertHTML', `<img src="${r.dataUrl}" data-ink="${r.ink}" alt="Handwritten page"><p><br></p>`);
-      if (!TOUCH) toast('Handwriting added. Type below it, or press Write by hand again.');
+      if (!TOUCH && !r.typeOut) toast('Handwriting added. Type below it, or press Write by hand again.');
+      img = [...body.querySelectorAll('img[data-ink]')].find(i => i.getAttribute('data-ink') === r.ink) || null;
     }
     updateCounts(); showAddBar();
+    if (r.typeOut && img) typeOut(img);
   } finally { handwriting = false; }
 }
 

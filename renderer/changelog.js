@@ -5,6 +5,15 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.39.0', date: '2026-12-06', title: 'Turn your handwriting into typed text',
+    new: [
+      'Write by hand: a new Type it out button on the writing pad. AI reads your handwriting and adds a typed copy just below it, lightly tidied (spelling, punctuation and paragraphs) but in your own words. Your handwriting stays as it is.',
+      'Made for hard-to-read handwriting: the AI uses the sense of the sentence and your journal’s context (prayers, Bible references, the people you write about) to work out difficult words. Any word it isn’t sure of is highlighted for you to check against your writing before anything goes in. Tap a highlighted word to fix it.',
+      'It learns your words: names and words you correct are remembered and sent with later pages, so it gets better at reading you. You can add your own in Settings → Bible study → Your words.',
+      'It uses your OpenRouter key (the one Bible study uses) and Claude Sonnet 5.5 by default, about 1–3¢ a page; you can choose another model in Settings. Only the page of handwriting is sent, as plain black ink, and only to hosts that keep nothing.',
+    ],
+  },
+  {
     v: '1.38.6', date: '2026-12-05', title: 'Journal notes from earlier days are easy to find',
     fixed: [
       'Journal: notes no longer seem to go missing. The Journal now lists your recent notes from earlier days under today’s (under “Earlier”, by day), so yesterday’s notes are there without going back a day. Tap a day’s name to see just that day.',
