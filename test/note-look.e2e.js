@@ -59,10 +59,24 @@ server.listen(0, '127.0.0.1', () => {
       // type it out from the note's bar
       await js(`await api.studySetKey('${KEY}')`);
       await js(`document.querySelector('.nv-card').click()`); await wait(800);
-      await js(`document.querySelector('#addOut').click()`);
+      // Export to Word with handwriting not typed out: it offers to type it out first, then saves the typed notes
+      const { dialog } = require('electron');
+      const outDocx = path.join(OUT, 'note.docx');
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: outDocx });
+      js(`exportWord()`);
+      assert.ok(await until(`document.querySelector('#dlg') && document.querySelector('#dlg').textContent.includes('typed out yet')`), 'offers to type it out');
+      assert.ok(!(await js(`return [...document.querySelectorAll('#dlg button')].some(b => b.textContent === 'Typed text only')`)), 'no empty "typed text only"');
+      await shot('l3a-export-ask');
+      await press('Type it out, then export');
       assert.ok(await until(`document.querySelector('.it-text:not([hidden]) li')`), 'typed copy shown as points');
       await shot('l3-check');
-      await press('Add below the handwriting'); await wait(900);
+      await press('Add below the handwriting');
+      for (let t = 0; t < 40 && !fs.existsSync(outDocx); t++) await wait(150);
+      assert.ok(fs.existsSync(outDocx), 'exported once typed');
+      const { unzip } = require('../scripts/library/parsers/common');
+      const dx = unzip(fs.readFileSync(outDocx))['word/document.xml'].toString();
+      assert.match(dx, /I want a conversation that connects who I am/); assert.match(dx, /Why does BJ work remotely/);
+      assert.ok(!/w:drawing/.test(dx), 'typed notes, no picture');
       assert.equal(await js(`return document.querySelector('#addOut').hidden`), true, 'nothing left to type out');
       await shot('l4-note-typed');
       await js(`document.querySelector('#noteBack').click()`); await wait(900);

@@ -10,6 +10,7 @@ const WELLWRITE_CHANGELOG = [
       'Journal: a handwritten note’s card now shows your handwriting the full width of the card, from the top, instead of a tiny picture in the corner.',
       'Type it out is now on the note’s bar too (beside Type and Write by hand), so you can turn a handwritten note into typed notes without opening the writing pad.',
       'Once a note is typed out, its card shows the typed notes laid out as you wrote them: headings, points and questions, each on its own line.',
+      'Export to Word now types out your handwriting first. If a note’s handwriting hasn’t been typed out, Export to Word offers to do it (you check the words), then saves the typed notes. Before, choosing “Typed text only” gave an empty document.',
       'Typing out keeps notes as notes: points you started with an arrow, star or dash become a tidy bulleted list, and points that ran onto a second line are joined back up.',
     ],
   },

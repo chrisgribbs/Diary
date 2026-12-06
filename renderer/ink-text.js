@@ -41,13 +41,15 @@ function inkTextAccept(box) {
 }
 
 let typingOut = false;
-async function typeOut(img) {
-  if (typingOut || !img) return;
+/** Resolves true once a typed copy has been added below the page, false if it wasn't. */
+function typeOut(img) { return new Promise(done => typeOutPage(img, done)); }
+async function typeOutPage(img, done) {
+  if (typingOut || !img) { done(false); return; }
   typingOut = true;
   let images = [];
   try { images = window.WellWriteInk.scan(await window.WellWriteInk.decode(img.getAttribute('data-ink'))); }
-  catch { typingOut = false; toast('This handwriting can’t be read'); return; }
-  if (!images.length) { typingOut = false; toast('There’s no writing on this page yet'); return; }
+  catch { typingOut = false; toast('This handwriting can’t be read'); done(false); return; }
+  if (!images.length) { typingOut = false; toast('There’s no writing on this page yet'); done(false); return; }
 
   const status = el('p', { class: 'it-status', role: 'status', 'aria-live': 'polite' });
   const editor = el('div', { class: 'it-text', contenteditable: 'true', spellcheck: 'true', 'aria-label': 'Typed copy', hidden: true });
@@ -107,19 +109,22 @@ async function typeOut(img) {
   }
   async function accept() {
     const { html, learned } = inkTextAccept(editor);
-    close();
-    if (!body.contains(img)) { toast('The handwriting was removed, so the typed copy wasn’t added'); return; }
+    accepting = true; close();
+    if (!body.contains(img)) { toast('The handwriting was removed, so the typed copy wasn’t added'); done(false); return; }
     const block = img.parentElement === body ? img : img.closest('#body > *') || img;
     block.insertAdjacentHTML('afterend', html);
     img.setAttribute('alt', TYPED_ALT);
     markDirty(); updateCounts(); showAddBar();
     try { await saveNow(); } catch {}
     toast('Typed copy added below the handwriting');
+    done(true);
     if (learned.length) { try { await api.inkLearn(learned); } catch {} }
   }
+  let accepting = false;
   function close() {
     if (closed) return;
     closed = true;
+    if (!accepting) done(false);   // accept() says how it went
     if (rid) api.inkCancel(rid).catch(() => {});
     behind.forEach(n => { n.inert = false; });
     document.removeEventListener('keydown', onKey, true);
