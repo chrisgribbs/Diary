@@ -57,8 +57,13 @@ async function typeOutPage(img, done) {
   const addBtn = el('button', { type: 'button', class: 'btn-ink', disabled: true, onclick: () => accept() }, 'Add below the handwriting');
   const againBtn = el('button', { type: 'button', class: 'btn-plain', disabled: true, onclick: () => read() }, 'Read again');
   const cancelBtn = el('button', { type: 'button', class: 'btn-plain', onclick: () => close() }, 'Cancel');
+  const copyBtn = el('button', { type: 'button', class: 'btn-plain', disabled: true, title: 'Copy the typed text, to paste anywhere', onclick: async () => {
+    const box = el('div'); box.innerHTML = inkTextAccept(editor).html;
+    const { text, html } = typedCopy(box);
+    await toClipboard(text, html); toast('Copied. Paste it anywhere.');
+  } }, 'Copy');
   const overlay = el('div', { class: 'it-pad', role: 'dialog', 'aria-label': 'Type out handwriting' },
-    el('div', { class: 'it-bar' }, el('strong', {}, 'Typed copy'), el('span', { class: 'it-grow' }), cancelBtn, againBtn, addBtn),
+    el('div', { class: 'it-bar' }, el('strong', {}, 'Typed copy'), el('span', { class: 'it-grow' }), cancelBtn, againBtn, copyBtn, addBtn),
     el('div', { class: 'it-body' },
       el('details', { class: 'it-hand', open: true }, el('summary', {}, 'Your handwriting'), pics),
       status, editor));
@@ -89,7 +94,7 @@ async function typeOutPage(img, done) {
   let rid = '', closed = false;
   async function read() {
     rid = 'ink-' + Date.now();
-    addBtn.disabled = againBtn.disabled = true; editor.hidden = true;
+    addBtn.disabled = againBtn.disabled = copyBtn.disabled = true; editor.hidden = true;
     status.classList.remove('warn');
     status.textContent = images.length > 1 ? `Reading your handwriting (${images.length} parts)… this can take up to a minute.` : 'Reading your handwriting…';
     try {
@@ -97,7 +102,7 @@ async function typeOutPage(img, done) {
       if (closed) return;
       if (!r.text.trim()) { status.textContent = 'The AI couldn’t find any writing it could read on this page.'; status.classList.add('warn'); againBtn.disabled = false; return; }
       editor.innerHTML = inkTextHtml(r.text);
-      editor.hidden = false; addBtn.disabled = againBtn.disabled = false;
+      editor.hidden = false; addBtn.disabled = againBtn.disabled = copyBtn.disabled = false;
       countLeft();
       if (r.cut) { status.textContent += ' The end may be missing: it stopped early.'; status.classList.add('warn'); }
       diag(`Handwriting typed out: ${images.length} part(s), ${r.unsure} unsure, ${r.model}, $${(+r.cost || 0).toFixed(4)}`);

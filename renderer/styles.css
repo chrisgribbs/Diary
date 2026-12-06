@@ -337,6 +337,10 @@ svg { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round
 
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 28px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
 .tags #tagChips { display: contents; }
+.entry-acts { margin-left: auto; display: inline-flex; gap: 6px; }
+.act-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 999px; font-size: 13px; color: var(--ink); background: var(--paper); }
+.act-btn:hover { border-color: var(--pencil); }
+.act-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--pencil); background: var(--paper-edge); border-radius: 99px; padding: 2px 4px 2px 10px; }
 .chip::before { content: '#'; opacity: .6; margin-right: 1px; }
 .chip button:not(.chip-name) { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; line-height: 1; color: var(--pencil); }

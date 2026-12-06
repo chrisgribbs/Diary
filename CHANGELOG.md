@@ -2,6 +2,16 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.39.2 — Copy text and Export to Word, on every note
+_6 December 2026_
+
+**New**
+
+- Every note and entry now has Copy text and Export to Word buttons just under the title, beside the category and tags, on the phone, tablet and computer. No more hunting in menus.
+- Copy text copies the typed version (headings, points and paragraphs, without the handwriting picture), ready to paste into an email, a message or Word. Pasted into Word or an email, the bullet points and headings stay.
+- If the handwriting hasn’t been typed out yet, Copy text offers to type it out first.
+- The check screen (after Type it out) has a Copy button too, so you can copy the typed notes straight away.
+
 ## 1.39.1 — Notes that look like notes
 _6 December 2026_
 

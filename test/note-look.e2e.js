@@ -77,6 +77,15 @@ server.listen(0, '127.0.0.1', () => {
       const dx = unzip(fs.readFileSync(outDocx))['word/document.xml'].toString();
       assert.match(dx, /I want a conversation that connects who I am/); assert.match(dx, /Why does BJ work remotely/);
       assert.ok(!/w:drawing/.test(dx), 'typed notes, no picture');
+      // the note's own buttons: Copy text and Word, in view without any menu
+      await wait(600);
+      assert.ok(await js(`const b = document.querySelector('#copyTextBtn'), w = document.querySelector('#wordTopBtn'); return !!(b.offsetParent && w.offsetParent)`), 'Copy text and Word on the note');
+      await js(`document.querySelector('#copyTextBtn').click()`); await wait(600);
+      const clip = { readText: () => js(`return await navigator.clipboard.readText()`), readHTML: () => js(`const it = (await navigator.clipboard.read())[0]; return it.types.includes('text/html') ? await (await it.getType('text/html')).text() : ''`) };
+      assert.match(await clip.readText(), /I want a conversation that connects who I am with what I do\.\n\n• Questions for my fellow reps/);
+      assert.match(await clip.readHTML(), /<li>/, 'lists kept for pasting into Word');
+      assert.ok(!/data:image|<img/.test(await clip.readHTML()), 'no handwriting picture in the copy');
+      await shot('l4b-note-actions');
       assert.equal(await js(`return document.querySelector('#addOut').hidden`), true, 'nothing left to type out');
       await shot('l4-note-typed');
       await js(`document.querySelector('#noteBack').click()`); await wait(900);

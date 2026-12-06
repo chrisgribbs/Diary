@@ -5,6 +5,15 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.39.2', date: '2026-12-06', title: 'Copy text and Export to Word, on every note',
+    new: [
+      'Every note and entry now has Copy text and Export to Word buttons just under the title, beside the category and tags, on the phone, tablet and computer. No more hunting in menus.',
+      'Copy text copies the typed version (headings, points and paragraphs, without the handwriting picture), ready to paste into an email, a message or Word. Pasted into Word or an email, the bullet points and headings stay.',
+      'If the handwriting hasn’t been typed out yet, Copy text offers to type it out first.',
+      'The check screen (after Type it out) has a Copy button too, so you can copy the typed notes straight away.',
+    ],
+  },
+  {
     v: '1.39.1', date: '2026-12-06', title: 'Notes that look like notes',
     new: [
       'Journal: a handwritten note’s card now shows your handwriting the full width of the card, from the top, instead of a tiny picture in the corner.',
