@@ -33,6 +33,8 @@ const GONE = '§deleted';
 const QUIET_MS = 4000;              // after you stop typing
 const EVERY_MS = 3 * 60 * 1000;     // and every few minutes
 
+const NOTES_FROM = '2026-12-01';   // Journal notes came in 1.38.0 (4 Dec 2026); a few days' margin
+
 class Sync {
   /**
    * @param {object} o
@@ -191,6 +193,16 @@ class Sync {
       // Copies kept "(from another device)" that say exactly the same as another entry: tidied away (and so, below,
       // from your other devices too). Anything that differs is kept.
       for (const id of vault.removeIdenticalCopies()) { out.removed.push(id); out.changed.push(id); out.tidied++; }
+      // Journal notes (1.38.0, 4 Dec 2026) that reached a device still on 1.37 or older lost their "note" mark there
+      // (the older app didn't know it), so they landed in the Diary and never showed in the Journal tab, even after
+      // the update, because nothing about them changed again. Read those entries' files once more to put the mark back.
+      if (!st.notesMended) {
+        for (const m of vault.list()) {
+          const b = st.items['e-' + m.id];
+          if (b && m.kind !== 'note' && m.date >= NOTES_FROM) b.r = '';
+        }
+        st.notesMended = 1; save();
+      }
       const files = await drive.listFolder(st.folder);
       if (!files.some(f => f.name === KEY_FILE)) { const e = new Error('The sync folder in your Drive is missing or was emptied. Turn sync off and on again.'); e.code = 'gone'; throw e; }
       // Several files with one name (two devices made it at once): keep the newest, bin the rest.
@@ -301,7 +313,11 @@ class Sync {
       record(there);
     };
     if (local && this.held.has(id)) return;                          // open and being edited: wait
-    if (here === there) { record(there); return; }
+    if (here === there) {
+      // the same entry, but here it isn't marked as a Journal note (it came while this device was too old to know)
+      if (local && !p.deleted && p.kind === 'note' && local.kind !== 'note') { vault.save({ ...vault.get(id), kind: 'note', keepUpdated: true }); out.changed.push(id); out.notesMended = (out.notesMended || 0) + 1; }
+      record(there); return;
+    }
     const baseSig = base ? (base.d ? GONE : base.u) : undefined;
     if (baseSig === undefined) {
       // First time this device sees it: the newer one wins. (A deletion counts from when it happened.)

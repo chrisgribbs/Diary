@@ -13,6 +13,10 @@ _6 December 2026_
 - Export to Word: any entry or note can now be saved as a Word document (.docx), with its title, date, formatting, lists and the typed copy of your handwriting. If it has handwriting or photos, choose whether they go in as pictures or you keep just the typed text. It’s at the bottom of the entry on a computer, and in the ⋯ menu on a phone or tablet.
 - It uses your OpenRouter key (the one Bible study uses) and Google’s Gemini Flash, the most economical model that reads messy handwriting well: well under 1¢ a page. If a page is too hard for it, choose Claude Sonnet 5.5 in Settings → Bible study. Only the page of handwriting is sent, as plain black ink, and only to hosts that keep nothing.
 
+**Fixed**
+
+- Sync: Journal notes written on one device were missing from the Journal on another, if that device was still on an older WellWrite (before 1.38) when they arrived. The older app didn’t know about notes, so it filed them in the Diary, and they stayed there after updating. The first sync after this update finds them and puts them back in the Journal.
+
 ## 1.38.6 — Journal notes from earlier days are easy to find
 _5 December 2026_
 
