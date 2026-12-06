@@ -9,6 +9,7 @@ const { registerInkText, messages, tidyReply, countUnsure, cleanWords, DEFAULT_I
   assert.equal(tidyReply('"Went to church."'), 'Went to church.');
   assert.equal(tidyReply('I felt [[peace]] and ⟦ ⟧ today'), 'I felt ⟦peace⟧ and ⟦?⟧ today');
   assert.equal(countUnsure('a ⟦b⟧ c ⟦?⟧'), 2);
+  assert.equal(tidyReply('a conversation -> that connects\n- good in the world-> lessons'), 'a conversation → that connects\n- good in the world → lessons', 'drawn arrows as arrows');
 
   // the word list: one per line, no repeats, trimmed, capped
   assert.deepEqual(cleanWords('Sarah\n sarah \nGrace Church,  Ps\n\n'), ['Sarah', 'Grace Church', 'Ps']);

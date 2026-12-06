@@ -79,6 +79,7 @@ function tidyReply(text) {
   if (/^".*"$/s.test(t) && !t.slice(1, -1).includes('"')) t = t.slice(1, -1).trim();
   t = t.replace(/\[\[\s*([^\]\n]{0,60}?)\s*\]\]/g, '⟦$1⟧');   // some models type the brackets as [[ ]]
   t = t.replace(/⟦\s*⟧/g, '⟦?⟧').replace(/\n{3,}/g, '\n\n');
+  t = t.replace(/ ?(?:->|=>|-->) ?/g, ' → ').replace(/^ → /gm, '→ ');   // an arrow the writer drew, as an arrow
   return t;
 }
 const countUnsure = t => (String(t).match(/⟦[^⟧]*⟧/g) || []).length;

@@ -5,6 +5,14 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.39.4', date: '2026-12-06', title: 'Export to Word from the typed copy',
+    new: [
+      'The check screen (after Type it out) now has Export to Word: it adds the typed copy below your handwriting and saves the note as a Word document in one go.',
+      'On a phone, the check screen’s buttons sit neatly in two rows: Cancel, Read again and Copy, then Export to Word and Add below the handwriting.',
+      'Arrows you draw in your notes now come out as proper arrows (→) instead of “->”.',
+    ],
+  },
+  {
     v: '1.39.3', date: '2026-12-06', title: 'Type it out, wherever you open a note',
     fixed: [
       'A handwritten note opened from the sidebar, a search or a link, or brought in by sync from another device, showed “Start your note” at the bottom with no Type it out button, as if it were empty. The bar now always reflects what’s in the note, so Type it out is there for any handwriting that hasn’t been typed out yet.',
