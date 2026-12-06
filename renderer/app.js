@@ -777,6 +777,7 @@ async function openEntry(id, { via, keepMode } = {}) {
   body.querySelectorAll('img[data-ink]').forEach(img => window.WellWriteInk.refresh(img));   // handwriting sits on the page itself
   decorateLinks();
   renderStamp(); renderChips(); renderCategoryPill(); showSheet(); updateCounts(); renderConnections(); renderBackLink(); renderQuoteSlot();
+  showAddBar();   // now the writing is in: "Add more", and Type it out for handwriting not typed out yet
   $('#saveState').textContent = 'Saved';
   $('#sheetScroll').scrollTop = 0;
   const d = dateOf(e.date);
