@@ -1236,6 +1236,7 @@ textarea.title { resize: none; overflow: hidden; display: block; width: 100%; bo
 .it-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--rule); }
 .it-bar strong { font: 600 17px/1.3 var(--serif); }
 .it-grow { flex: 1; }
+.it-break { display: none; }
 .it-body { flex: 1; overflow: auto; padding: 16px; max-width: 900px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .it-hand summary { cursor: pointer; color: var(--pencil); font-size: 13.5px; margin-bottom: 8px; }
 .it-pics { max-height: 42vh; overflow: auto; border: 1px solid var(--rule); border-radius: 8px; background: #fff; }
@@ -1248,7 +1249,13 @@ textarea.title { resize: none; overflow: hidden; display: block; width: 100%; bo
 .it-unsure { background: color-mix(in srgb, #f2c94c 45%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; cursor: text; }
 .it-unsure.it-fixed { background: color-mix(in srgb, #6fcf97 30%, transparent); }
 .it-words { width: 100%; min-width: 14em; font: inherit; }
-@media (max-width: 700px) { .it-bar { padding: 6px 8px; } .it-bar strong { display: none; } .it-body { padding: 10px; } }
+@media (max-width: 700px) {
+  .it-bar { padding: 6px 8px; gap: 6px; } .it-bar strong, .it-grow { display: none; } .it-body { padding: 10px; }
+  .it-bar button { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; font-size: 14px; }
+  /* second line: Export to Word, and the main button */
+  .it-bar .it-break { display: block; flex-basis: 100%; height: 0; }
+  .it-bar .it-word { flex: 2 1 0; } .it-bar .it-add { flex: 3 1 0; }
+}
 
 /* Settings → What's new */
 .whatsnew { display: flex; flex-direction: column; gap: 18px; max-width: 46em; }

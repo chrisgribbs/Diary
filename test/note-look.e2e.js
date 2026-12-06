@@ -74,6 +74,11 @@ server.listen(0, '127.0.0.1', () => {
       await press('Type it out, then export');
       assert.ok(await until(`document.querySelector('.it-text:not([hidden]) li')`), 'typed copy shown as points');
       await shot('l3-check');
+      const bar = await js(`const b = [...document.querySelectorAll('.it-bar button')].map(x => [x.textContent, Math.round(x.getBoundingClientRect().width), Math.round(x.getBoundingClientRect().top)]); return b;`);
+      assert.ok(bar.some(b => b[0] === 'Export to Word' && b[1] > 40), 'Export to Word on the check screen: ' + JSON.stringify(bar));
+      const add = bar.find(b => b[0] === 'Add below the handwriting');
+      const word = bar.find(b => b[0] === 'Export to Word');
+      assert.ok(Math.abs(word[2] - add[2]) <= 2 && bar.filter(b => b[2] < add[2] - 10).length === 3 && word[1] + add[1] > 360, 'Export to Word and Add on their own line: ' + JSON.stringify(bar));
       await press('Add below the handwriting');
       for (let t = 0; t < 40 && !fs.existsSync(outDocx); t++) await wait(150);
       assert.ok(fs.existsSync(outDocx), 'exported once typed');

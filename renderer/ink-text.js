@@ -54,7 +54,8 @@ async function typeOutPage(img, done) {
   const status = el('p', { class: 'it-status', role: 'status', 'aria-live': 'polite' });
   const editor = el('div', { class: 'it-text', contenteditable: 'true', spellcheck: 'true', 'aria-label': 'Typed copy', hidden: true });
   const pics = el('div', { class: 'it-pics' }, ...images.map((src, i) => el('img', { src, alt: `Handwriting, part ${i + 1}` })));
-  const addBtn = el('button', { type: 'button', class: 'btn-ink', disabled: true, onclick: () => accept() }, 'Add below the handwriting');
+  const addBtn = el('button', { type: 'button', class: 'btn-ink it-add', disabled: true, onclick: () => accept() }, 'Add below the handwriting');
+  const wordBtn = el('button', { type: 'button', class: 'btn-plain it-word', disabled: true, title: 'Add the typed copy below the handwriting, then save the note as a Word document', onclick: () => accept('word') }, 'Export to Word');
   const againBtn = el('button', { type: 'button', class: 'btn-plain', disabled: true, onclick: () => read() }, 'Read again');
   const cancelBtn = el('button', { type: 'button', class: 'btn-plain', onclick: () => close() }, 'Cancel');
   const copyBtn = el('button', { type: 'button', class: 'btn-plain', disabled: true, title: 'Copy the typed text, to paste anywhere', onclick: async () => {
@@ -63,7 +64,7 @@ async function typeOutPage(img, done) {
     await toClipboard(text, html); toast('Copied. Paste it anywhere.');
   } }, 'Copy');
   const overlay = el('div', { class: 'it-pad', role: 'dialog', 'aria-label': 'Type out handwriting' },
-    el('div', { class: 'it-bar' }, el('strong', {}, 'Typed copy'), el('span', { class: 'it-grow' }), cancelBtn, againBtn, copyBtn, addBtn),
+    el('div', { class: 'it-bar' }, el('strong', {}, 'Typed copy'), el('span', { class: 'it-grow' }), cancelBtn, againBtn, copyBtn, el('span', { class: 'it-break' }), wordBtn, addBtn),
     el('div', { class: 'it-body' },
       el('details', { class: 'it-hand', open: true }, el('summary', {}, 'Your handwriting'), pics),
       status, editor));
@@ -94,7 +95,7 @@ async function typeOutPage(img, done) {
   let rid = '', closed = false;
   async function read() {
     rid = 'ink-' + Date.now();
-    addBtn.disabled = againBtn.disabled = copyBtn.disabled = true; editor.hidden = true;
+    addBtn.disabled = againBtn.disabled = copyBtn.disabled = wordBtn.disabled = true; editor.hidden = true;
     status.classList.remove('warn');
     status.textContent = images.length > 1 ? `Reading your handwriting (${images.length} parts)… this can take up to a minute.` : 'Reading your handwriting…';
     try {
@@ -102,7 +103,7 @@ async function typeOutPage(img, done) {
       if (closed) return;
       if (!r.text.trim()) { status.textContent = 'The AI couldn’t find any writing it could read on this page.'; status.classList.add('warn'); againBtn.disabled = false; return; }
       editor.innerHTML = inkTextHtml(r.text);
-      editor.hidden = false; addBtn.disabled = againBtn.disabled = copyBtn.disabled = false;
+      editor.hidden = false; addBtn.disabled = againBtn.disabled = copyBtn.disabled = wordBtn.disabled = false;
       countLeft();
       if (r.cut) { status.textContent += ' The end may be missing: it stopped early.'; status.classList.add('warn'); }
       diag(`Handwriting typed out: ${images.length} part(s), ${r.unsure} unsure, ${r.model}, $${(+r.cost || 0).toFixed(4)}`);
@@ -112,7 +113,7 @@ async function typeOutPage(img, done) {
       diag('Handwriting to text failed: ' + x.message);
     }
   }
-  async function accept() {
+  async function accept(then) {
     const { html, learned } = inkTextAccept(editor);
     accepting = true; close();
     if (!body.contains(img)) { toast('The handwriting was removed, so the typed copy wasn’t added'); done(false); return; }
@@ -121,7 +122,11 @@ async function typeOutPage(img, done) {
     img.setAttribute('alt', TYPED_ALT);
     markDirty(); updateCounts(); showAddBar();
     try { await saveNow(); } catch {}
-    toast('Typed copy added below the handwriting');
+    if (then === 'word') {
+      // add it, then save the note's typed text as a Word document straight away
+      try { const r = await api.exportEntryDocx(state.current.id, { pictures: false }); if (r && r.file) toast('Added, and saved as a Word document: ' + String(r.file).split(/[\\/]/).pop()); else toast('Typed copy added below the handwriting'); }
+      catch (x) { toast('Added, but couldn’t export: ' + x.message); }
+    } else toast('Typed copy added below the handwriting');
     done(true);
     if (learned.length) { try { await api.inkLearn(learned); } catch {} }
   }
