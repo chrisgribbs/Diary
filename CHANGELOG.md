@@ -2,6 +2,13 @@
 
 Every version, newest first. The same list is in the app under Settings → What’s new.
 
+## 1.39.3 — Type it out, wherever you open a note
+_6 December 2026_
+
+**Fixed**
+
+- A handwritten note opened from the sidebar, a search or a link, or brought in by sync from another device, showed “Start your note” at the bottom with no Type it out button, as if it were empty. The bar now always reflects what’s in the note, so Type it out is there for any handwriting that hasn’t been typed out yet.
+
 ## 1.39.2 — Copy text and Export to Word, on every note
 _6 December 2026_
 

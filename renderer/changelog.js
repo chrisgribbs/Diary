@@ -5,6 +5,12 @@
 // Each version: { v, date (YYYY-MM-DD, Brisbane time), title, new: [], improved: [], fixed: [] }.
 const WELLWRITE_CHANGELOG = [
   {
+    v: '1.39.3', date: '2026-12-06', title: 'Type it out, wherever you open a note',
+    fixed: [
+      'A handwritten note opened from the sidebar, a search or a link, or brought in by sync from another device, showed “Start your note” at the bottom with no Type it out button, as if it were empty. The bar now always reflects what’s in the note, so Type it out is there for any handwriting that hasn’t been typed out yet.',
+    ],
+  },
+  {
     v: '1.39.2', date: '2026-12-06', title: 'Copy text and Export to Word, on every note',
     new: [
       'Every note and entry now has Copy text and Export to Word buttons just under the title, beside the category and tags, on the phone, tablet and computer. No more hunting in menus.',

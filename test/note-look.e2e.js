@@ -58,7 +58,11 @@ server.listen(0, '127.0.0.1', () => {
 
       // type it out from the note's bar
       await js(`await api.studySetKey('${KEY}')`);
-      await js(`document.querySelector('.nv-card').click()`); await wait(800);
+      // opened some other way than its card (the sidebar, search, a link, or a sync bringing it in), on a fresh start
+      await js(`const id = state.current.id; state.current = null; body.innerHTML = ''; await openEntry(id, { keepMode: true }); setMode('journal');`); await wait(800);
+      // opened again from the Journal: the bar knows the note has handwriting to type out
+      assert.equal(await js(`return !document.querySelector('#addOut').hidden`), true, 'Type it out on a note opened from the Journal');
+      assert.equal(await js(`return document.querySelector('#addBar .add-label').textContent`), 'Add more');
       // Export to Word with handwriting not typed out: it offers to type it out first, then saves the typed notes
       const { dialog } = require('electron');
       const outDocx = path.join(OUT, 'note.docx');
