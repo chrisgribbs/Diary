@@ -1,0 +1,109 @@
+/* WellWrite Bible Study. It takes the theme's fonts and text colour, and adds only what the reader needs. */
+.wwbs {
+  --wwbs-accent: #4f6aa8;
+  --wwbs-line: rgba(128, 128, 128, 0.3);
+  --wwbs-soft: rgba(128, 128, 128, 0.1);
+  --wwbs-mark: rgba(79, 106, 168, 0.18);
+  --wwbs-warn: rgba(214, 158, 46, 0.16);
+  line-height: 1.6;
+}
+.wwbs *, .wwbs *::before, .wwbs *::after { box-sizing: border-box; }
+.wwbs-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 900px) { .wwbs-cols { grid-template-columns: minmax(0, 1fr); } }
+
+.wwbs button, .wwbs select, .wwbs input, .wwbs textarea { font: inherit; color: inherit; }
+.wwbs select, .wwbs input[type="search"], .wwbs textarea {
+  border: 1px solid var(--wwbs-line); border-radius: 6px; padding: 6px 8px; background: transparent; max-width: 100%; min-height: 38px;
+}
+.wwbs textarea { width: 100%; resize: vertical; }
+.wwbs button { cursor: pointer; border: 1px solid var(--wwbs-line); border-radius: 6px; background: transparent; padding: 6px 12px; min-height: 38px; }
+.wwbs button:hover { background: var(--wwbs-soft); }
+.wwbs button:disabled { opacity: 0.5; cursor: default; }
+.wwbs button:focus-visible, .wwbs select:focus-visible, .wwbs input:focus-visible, .wwbs textarea:focus-visible, .wwbs summary:focus-visible, .wwbs-text:focus-visible {
+  outline: 2px solid var(--wwbs-accent); outline-offset: 2px;
+}
+.wwbs .wwbs-primary { background: var(--wwbs-accent); border-color: var(--wwbs-accent); color: #fff; font-weight: 600; }
+.wwbs .wwbs-primary:hover { background: #3f578c; }
+.wwbs .wwbs-link { border: 0; padding: 4px 6px; min-height: 0; color: var(--wwbs-accent); text-decoration: underline; }
+.wwbs .wwbs-link:hover { background: transparent; text-decoration: none; }
+.wwbs-hint, .wwbs-about, .wwbs-empty, .wwbs-meta, .wwbs-credit, .wwbs-copyright { font-size: 0.9em; opacity: 0.8; }
+.wwbs-empty { padding: 12px 0; }
+.wwbs-error { padding: 10px 12px; border-left: 4px solid #c0392b; background: rgba(192, 57, 43, 0.08); }
+.wwbs-note { min-height: 1.4em; font-size: 0.9em; color: #c0392b; }
+
+/* the reader */
+.wwbs-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wwbs-bar select { flex: 0 1 auto; }
+.wwbs .wwbs-nav { width: 38px; padding: 0; font-size: 1.3em; line-height: 1; }
+.wwbs-goform { display: flex; gap: 6px; flex: 1 1 180px; }
+.wwbs-go { flex: 1 1 auto; min-width: 0; width: 100%; }
+.wwbs-selbar { display: flex; gap: 8px; align-items: center; min-height: 2.2em; margin: 6px 0; }
+.wwbs-text { max-height: 78vh; overflow: auto; padding-right: 8px; font-size: 1.08em; }
+.wwbs-text[aria-busy="true"] { opacity: 0.5; }
+.wwbs .wwbs-chapter { font-size: 1.3em; margin: 0 0 0.6em; }
+.wwbs .wwbs-heading { font-size: 1em; margin: 1.2em 0 0.4em; opacity: 0.75; }
+.wwbs-text p { margin: 0 0 0.9em; }
+.wwbs-poetry { padding-left: 1.2em; }
+.wwbs-v { cursor: pointer; border-radius: 3px; }
+.wwbs-v:hover { background: var(--wwbs-soft); }
+.wwbs-v.sel { background: var(--wwbs-mark); }
+.wwbs-v sup { font-size: 0.65em; opacity: 0.7; margin-right: 2px; user-select: none; }
+
+/* the panel */
+.wwbs-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--wwbs-line); margin-bottom: 14px; }
+.wwbs .wwbs-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 8px 12px; }
+.wwbs .wwbs-tabs button.on { border-bottom-color: var(--wwbs-accent); font-weight: 600; }
+.wwbs-panel h3 { font-size: 1.1em; margin: 0.4em 0 0.6em; }
+.wwbs-search { display: flex; gap: 6px; margin-bottom: 10px; }
+.wwbs-search input { flex: 1 1 auto; min-width: 0; }
+.wwbs-work { margin-bottom: 16px; }
+.wwbs .wwbs-work h4 { font-size: 0.95em; margin: 0 0 4px; }
+.wwbs-item { border: 1px solid var(--wwbs-line); border-radius: 6px; margin-bottom: 6px; }
+.wwbs-item > summary { cursor: pointer; padding: 8px 10px; list-style-position: outside; margin-left: 1.1em; }
+.wwbs-item-title { display: block; font-weight: 600; font-size: 0.95em; }
+.wwbs-snippet { display: block; font-size: 0.88em; opacity: 0.8; }
+.wwbs-item[open] .wwbs-snippet { display: none; }
+.wwbs-full { padding: 4px 12px 10px; font-size: 0.95em; max-height: 60vh; overflow: auto; }
+.wwbs-full p { margin: 0 0 0.8em; }
+.wwbs-item.flash { box-shadow: 0 0 0 3px var(--wwbs-mark); }
+.wwbs-credit { border-top: 1px solid var(--wwbs-line); padding-top: 6px; }
+
+/* a study */
+.wwbs-start label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.wwbs-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+.wwbs-phase { font-style: italic; padding: 8px 12px; background: var(--wwbs-soft); border-radius: 6px; }
+.wwbs-studyhead { display: flex; justify-content: space-between; }
+.wwbs-ai { padding: 10px 12px; border-left: 4px solid var(--wwbs-accent); background: var(--wwbs-soft); font-size: 0.92em; }
+.wwbs-flags { padding: 10px 12px; border-left: 4px solid #d69e2e; background: var(--wwbs-warn); font-size: 0.92em; margin: 10px 0; }
+.wwbs-flags ul { margin: 4px 0 0 1.2em; padding: 0; }
+.wwbs-passage { margin: 14px 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--wwbs-line); font-style: normal; }
+.wwbs-passage p { margin: 0 0 0.3em; }
+.wwbs-passage cite { font-size: 0.85em; opacity: 0.8; }
+.wwbs-study h2 { font-size: 1.35em; margin: 0.8em 0 0.4em; }
+.wwbs-study h3 { font-size: 1.08em; margin: 1.3em 0 0.4em; }
+.wwbs-study p { margin: 0 0 0.9em; }
+.wwbs .wwbs-cite, .wwbs-tag {
+  display: inline-block; font-size: 0.72em; font-weight: 600; line-height: 1.4; padding: 0 5px; margin: 0 1px; min-height: 0;
+  border: 1px solid var(--wwbs-accent); border-radius: 9px; color: var(--wwbs-accent); vertical-align: 0.15em;
+}
+.wwbs .wwbs-cite:hover { background: var(--wwbs-mark); }
+.wwbs-sources { margin: 16px 0; }
+.wwbs-sources > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.wwbs-talk { margin-top: 24px; border-top: 1px solid var(--wwbs-line); padding-top: 8px; }
+.wwbs-q { font-weight: 600; padding: 8px 12px; background: var(--wwbs-soft); border-radius: 6px; }
+.wwbs-a { margin-bottom: 18px; }
+.wwbs-live { opacity: 0.85; }
+.wwbs-mine { list-style: none; margin: 0; padding: 0; }
+.wwbs-mine li { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--wwbs-line); }
+.wwbs .wwbs-open { flex: 1 1 auto; text-align: left; border: 0; padding: 10px 4px; }
+.wwbs-open strong, .wwbs-open span { display: block; }
+.wwbs-open span { font-size: 0.88em; opacity: 0.8; }
+.wwbs-gate { padding: 14px 16px; border: 1px solid rgba(128, 128, 128, 0.3); border-radius: 6px; }
+
+/* printing a study: only the study, with its sources open */
+@media print {
+  body.wwbs-printing * { visibility: hidden; }
+  body.wwbs-printing .wwbs-article, body.wwbs-printing .wwbs-article * { visibility: visible; }
+  body.wwbs-printing .wwbs-article { position: absolute; left: 0; top: 0; width: 100%; }
+  body.wwbs-printing .wwbs-full { max-height: none; overflow: visible; }
+}
