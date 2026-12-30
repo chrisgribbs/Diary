@@ -66,6 +66,8 @@
 .wwbs-full { padding: 4px 12px 10px; font-size: 0.95em; max-height: 60vh; overflow: auto; }
 .wwbs-full p { margin: 0 0 0.8em; }
 .wwbs-item.flash { box-shadow: 0 0 0 3px var(--wwbs-mark); }
+/* what to bear in mind about a source (its age, a poor scan) */
+.wwbs-caveat { font-size: 0.9em; padding: 6px 10px; background: var(--wwbs-warn); border-radius: 6px; }
 .wwbs-credit { border-top: 1px solid var(--wwbs-line); padding-top: 6px; }
 
 /* a study */

@@ -60,6 +60,6 @@ class WWBS_Page {
 			) . ';',
 			'before'
 		);
-		return '<div id="wwbs-app" class="wwbs"><noscript>Bible study needs JavaScript turned on.</noscript></div>';
+		return '<div id="wwbs-app" class="wwbs alignwide"><noscript>Bible study needs JavaScript turned on.</noscript></div>';
 	}
 }

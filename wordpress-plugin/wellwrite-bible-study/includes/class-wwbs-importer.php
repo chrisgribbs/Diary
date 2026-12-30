@@ -340,11 +340,12 @@ class WWBS_Importer {
 			return $r;
 		}
 		$s['pos'] += self::TERMS;
+		$msg       = 'loading the keyword index (' . min( $s['pos'], $total ) . " of $total words)";
 		if ( $s['pos'] >= $total ) {
 			$s['stage'] = 'finish';
 			$s['pos']   = 0;
 		}
-		return 'loading the keyword index (' . min( $s['pos'], $total ) . " of $total words)";
+		return $msg;
 	}
 
 	/** Everything is in: put the text where the library reads it and record the pack. */

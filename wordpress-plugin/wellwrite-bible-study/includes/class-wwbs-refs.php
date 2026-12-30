@@ -170,6 +170,10 @@ class WWBS_Refs {
 		}
 		$books = self::books();
 		$c     = self::num( $m[2] );
+		// "Jude 5", "Philemon 4-7": in a book of one chapter, a lone number is a verse.
+		if ( 1 === $books[ $b ]['chapters'] && empty( $m[3] ) && $c > 1 && $c <= 200 ) {
+			return array( $b, 1, $c, 1, $c );
+		}
 		if ( ! $c || $c > $books[ $b ]['chapters'] ) {
 			return null;
 		}
