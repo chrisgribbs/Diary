@@ -220,13 +220,18 @@
       body.textContent = 'Opening…';
       api('/passage?' + qs({ id: it.id })).then(function (p) {
         clear(body);
-        p.text.split(/\n{2,}/).forEach(function (t) { if (t.trim()) body.appendChild(h('p', { text: t.trim() })); });
+        p.text.split(/\n{2,}/).forEach(function (t) { if (t.trim()) body.appendChild(para(t)); });
         body.appendChild(credit(p));
       }).catch(function (e) { body.textContent = e.message; });
     });
     return d;
   }
+  /** A paragraph of a commentary: its words as printed, with the bold some works mark their headwords in. */
+  function para(t) { var p = h('p'); p.innerHTML = esc(t.trim()).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>'); return p; }
   function credit(p) {
+    return h('div', null, [p.caveat ? h('p', { class: 'wwbs-caveat' }, [h('strong', { text: 'A note on this source: ' }), p.caveat]) : null, creditLine(p)]);
+  }
+  function creditLine(p) {
     return h('p', { class: 'wwbs-credit' }, [p.credit || (p.author + ', ' + p.work + (p.year ? ' (' + p.year + ')' : '')), p.url ? ' ' : null, p.url ? h('a', { href: p.url, target: '_blank', rel: 'noopener', text: 'Source' }) : null]);
   }
   function grouped(items) {   // by work, in the order the works first appear
@@ -381,7 +386,7 @@
     sources.forEach(function (s, i) {
       var d = h('details', { class: 'wwbs-item', id: null, 'data-n': i + 1 }, [
         h('summary', null, [h('span', { class: 'wwbs-tag', text: 'S' + (i + 1) }), ' ', s.author === 'Tyndale House Publishers' ? s.work : s.author + ', ' + s.work, s.year ? ' (' + s.year + ')' : '', s.section ? ': ' + s.section : '']),
-        h('div', { class: 'wwbs-full' }, s.text.split(/\n{2,}/).filter(function (t) { return t.trim(); }).map(function (t) { return h('p', { text: t.trim() }); }).concat([credit(s)]))
+        h('div', { class: 'wwbs-full' }, s.text.split(/\n{2,}/).filter(function (t) { return t.trim(); }).map(para).concat([credit(s)]))
       ]);
       wrap.appendChild(d);
     });

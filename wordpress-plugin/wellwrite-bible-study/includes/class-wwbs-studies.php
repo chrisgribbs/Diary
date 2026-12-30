@@ -83,7 +83,7 @@ class WWBS_Studies {
 	private static function source_list( $sources ) {
 		$out = array();
 		foreach ( $sources as $x ) {
-			$out[] = array( 'id' => $x['id'], 'author' => $x['author'], 'work' => $x['work'], 'year' => $x['year'], 'section' => $x['section'], 'licence' => $x['licence'], 'credit' => $x['credit'], 'url' => $x['url'], 'text' => $x['text'], 'why' => isset( $x['why'] ) ? $x['why'] : '' );
+			$out[] = array( 'id' => $x['id'], 'author' => $x['author'], 'work' => $x['work'], 'year' => $x['year'], 'section' => $x['section'], 'licence' => $x['licence'], 'credit' => $x['credit'], 'url' => $x['url'], 'text' => $x['text'], 'caveat' => isset( $x['caveat'] ) ? $x['caveat'] : '', 'why' => isset( $x['why'] ) ? $x['why'] : '' );
 		}
 		return $out;
 	}

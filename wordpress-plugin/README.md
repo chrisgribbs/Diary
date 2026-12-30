@@ -1,0 +1,25 @@
+# WellWrite Bible Study for WordPress
+
+The Bible study part of WellWrite as a WordPress plugin, for logged-in students (works with LearnDash). No journal.
+
+- **Reader:** World English Bible and King James Version built in; more versions from API.Bible with the site's own key.
+- **Commentaries:** the same library packs the app downloads (release `library-v1`), loaded into the site. Students read what each work says on the verses they choose, and can search the library.
+- **AI studies:** written through the site's OpenRouter key from several commentaries together, and only from them. The checks from `src/study/verify.js` run on every study, plus one more: history or word-study paragraphs with no source are flagged.
+- **Limits:** each student has a daily allowance; the site has a monthly budget.
+
+## Build
+
+    node wordpress-plugin/build.js
+
+writes the plugin's data from the app's own files (`bible/*.json`, `src/bible.js`, `src/readings/classics.json`) and zips it as `wordpress-plugin/dist/wellwrite-bible-study.zip`. Upload that at Plugins → Add New → Upload Plugin, then go to Settings → Bible Study.
+
+## Keeping it in step with the app
+
+The PHP in `wellwrite-bible-study/includes` is a port of `src/study/*.js`. When the app's retrieval or checks change, change the port too and run the comparison in `tests/`:
+
+    WWBS_PACKS=/path/to/unpacked/packs node wordpress-plugin/tests/parity.js '[["John 15:1-8","teaching","standard"]]'
+    wp eval-file wordpress-plugin/tests/parity.php '[["John 15:1-8","teaching","standard"]]'
+
+Both print the sources chosen for each passage; the lists must match. `tests/mock-or.js` is a pretend OpenRouter that writes a study breaking every rule, to see the checks catch it (point the site at it with `define( 'WWBS_OPENROUTER_BASE', 'http://127.0.0.1:8898' );`).
+
+Not in the plugin yet: search by meaning (embeddings), starting from a theme, bookmarks, audio.

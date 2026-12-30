@@ -1,0 +1,31 @@
+# Builds the WordPress plugin (wordpress-plugin/) whenever it changes, and keeps the newest zip on the prerelease
+# "wp-plugin", so there is always one place to download it from. Prereleases are never offered as app updates.
+name: WordPress plugin
+
+on:
+  push:
+    branches: [main]
+    paths: ['wordpress-plugin/**', '.github/workflows/wp-plugin.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the PHP
+        run: for f in wordpress-plugin/wellwrite-bible-study/*.php wordpress-plugin/wellwrite-bible-study/includes/*.php; do php -l "$f"; done
+      - name: Build the zip
+        run: node wordpress-plugin/build.js
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view wp-plugin >/dev/null 2>&1 || gh release create wp-plugin --prerelease --title "WellWrite Bible Study (WordPress plugin)" --notes "The newest build of the WordPress plugin. Upload the zip at Plugins → Add New → Upload Plugin."
+          gh release upload wp-plugin wordpress-plugin/dist/wellwrite-bible-study.zip --clobber

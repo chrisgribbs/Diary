@@ -89,7 +89,7 @@ class WWBS_Rest {
 
 	/** A short opening of a passage, for lists. */
 	private static function snippet( $text, $n = 260 ) {
-		$t = trim( preg_replace( '/\s+/u', ' ', (string) $text ) );
+		$t = trim( preg_replace( '/\s+/u', ' ', str_replace( '**', '', (string) $text ) ) );
 		if ( mb_strlen( $t ) <= $n ) {
 			return $t;
 		}
@@ -119,7 +119,7 @@ class WWBS_Rest {
 		if ( ! $p ) {
 			return self::bad( 'That passage isn’t in the library.', 404 );
 		}
-		unset( $p['caveat'], $p['src'] );
+		unset( $p['src'] );
 		return $p;
 	}
 

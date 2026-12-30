@@ -137,7 +137,6 @@ class WWBS_Admin {
 		?>
 		<div class="wrap">
 			<h1>Bible Study</h1>
-			<?php settings_errors( 'wwbs' ); ?>
 			<p>Add Bible study to any page, LearnDash lesson or topic with the shortcode <code>[wellwrite_bible_study]</code>. To open at a passage: <code>[wellwrite_bible_study passage="John 15"]</code>. Only logged-in students see it.</p>
 
 			<h2>The library</h2>
