@@ -6,3 +6,5 @@ src/google-config.json
 shots-conn/
 shots-daily/
 src/relay-config.json
+wordpress-plugin/dist/
+wordpress-plugin/wellwrite-bible-study/data/

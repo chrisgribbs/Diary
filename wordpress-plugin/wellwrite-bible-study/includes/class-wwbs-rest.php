@@ -1,0 +1,199 @@
+<?php
+/**
+ * What the page asks the site for (REST routes under /wp-json/wwbs/v1). Every route needs a logged-in student
+ * who is allowed to use Bible study (see WWBS_Access); nothing here answers a visitor.
+ *
+ *   GET  ref?text=                       a typed reference → where it is
+ *   GET  chapter?v=&b=&c=                a chapter of a Bible version
+ *   GET  commentary?b=&c=&v1=&v2=        what the library's works say on those verses (or the whole chapter)
+ *   GET  passage?id=                     one commentary passage in full, with its credit
+ *   GET  search?q=                       the library by keyword
+ *   POST study                           write a study (the answer streams as it's written)
+ *   GET  study/<id>   DELETE study/<id>  a saved study
+ *   POST study/<id>/ask                  a follow-up question (streams)
+ *   GET  studies                         my saved studies
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class WWBS_Rest {
+	const NS = 'wwbs/v1';
+
+	public static function init() {
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+	}
+
+	public static function may() {
+		if ( ! is_user_logged_in() ) {
+			return new WP_Error( 'wwbs_login', 'Please log in to use Bible study.', array( 'status' => 401 ) );
+		}
+		if ( ! WWBS_Access::allowed() ) {
+			return new WP_Error( 'wwbs_access', 'Bible study is for students enrolled in a course here.', array( 'status' => 403 ) );
+		}
+		return true;
+	}
+
+	public static function routes() {
+		$r = function ( $path, $method, $fn ) {
+			register_rest_route( self::NS, $path, array( 'methods' => $method, 'callback' => array( __CLASS__, $fn ), 'permission_callback' => array( __CLASS__, 'may' ) ) );
+		};
+		$r( '/ref', 'GET', 'ref' );
+		$r( '/chapter', 'GET', 'chapter' );
+		$r( '/commentary', 'GET', 'commentary' );
+		$r( '/passage', 'GET', 'passage' );
+		$r( '/search', 'GET', 'search' );
+		$r( '/studies', 'GET', 'studies' );
+		$r( '/study', 'POST', 'study' );
+		$r( '/study/(?P<id>\d+)', 'GET', 'study_get' );
+		$r( '/study/(?P<id>\d+)', 'DELETE', 'study_delete' );
+		$r( '/study/(?P<id>\d+)/ask', 'POST', 'ask' );
+	}
+
+	private static function bad( $message, $status = 400 ) {
+		return new WP_Error( 'wwbs_bad', $message, array( 'status' => $status ) );
+	}
+
+	public static function ref( $req ) {
+		$r = WWBS_Refs::parse( (string) $req['text'] );
+		if ( ! $r ) {
+			return self::bad( 'That reference wasn’t recognised. Try something like “Matthew 11:28–30”.' );
+		}
+		return array( 'ref' => $r, 'label' => WWBS_Refs::label( $r ) );
+	}
+
+	public static function chapter( $req ) {
+		$b     = (int) $req['b'];
+		$c     = (int) $req['c'];
+		$v     = (string) $req['v'];
+		$books = WWBS_Refs::books();
+		if ( ! isset( $books[ $b ] ) || $c < 1 || $c > $books[ $b ]['chapters'] ) {
+			return self::bad( 'That chapter isn’t in the Bible.', 404 );
+		}
+		$out = array( 'b' => $b, 'c' => $c, 'label' => WWBS_Refs::label( array( $b, $c, 0, $c, 0 ) ), 'copyright' => '', 'fums' => '' );
+		if ( isset( WWBS_Bible::BUILT_IN[ $v ] ) ) {
+			$out['v']      = $v;
+			$out['blocks'] = WWBS_Bible::chapter( $v, $b, $c );
+			return $out;
+		}
+		if ( ! preg_match( '/^[A-Za-z0-9-]{4,64}$/', $v ) ) {
+			return self::bad( 'That Bible version isn’t available here.', 404 );
+		}
+		$ch = WWBS_ApiBible::chapter( $v, $b, $c );
+		if ( is_wp_error( $ch ) ) {
+			return self::bad( $ch->get_error_message(), 502 );
+		}
+		return array_merge( $out, array( 'v' => $v ), $ch );
+	}
+
+	/** A short opening of a passage, for lists. */
+	private static function snippet( $text, $n = 260 ) {
+		$t = trim( preg_replace( '/\s+/u', ' ', (string) $text ) );
+		if ( mb_strlen( $t ) <= $n ) {
+			return $t;
+		}
+		$cut = mb_substr( $t, 0, $n );
+		$sp  = mb_strrpos( $cut, ' ' );
+		return ( $sp > $n * 0.6 ? mb_substr( $cut, 0, $sp ) : $cut ) . '…';
+	}
+
+	private static function listed( $hits ) {
+		$out = array();
+		foreach ( WWBS_Library::passages( $hits ) as $p ) {
+			$out[] = array( 'id' => $p['id'], 'author' => $p['author'], 'work' => $p['work'], 'year' => $p['year'], 'section' => $p['section'], 'category' => $p['category'], 'snippet' => self::snippet( $p['text'] ), 'length' => mb_strlen( $p['text'] ) );
+		}
+		return $out;
+	}
+
+	public static function commentary( $req ) {
+		$ref = WWBS_Refs::clean( array( (int) $req['b'], (int) $req['c'], (int) $req['v1'], (int) $req['c'], (int) $req['v2'] ? (int) $req['v2'] : (int) $req['v1'] ) );
+		if ( ! $ref ) {
+			return self::bad( 'That passage isn’t in the Bible.', 404 );
+		}
+		return array( 'ref' => $ref, 'label' => WWBS_Refs::label( $ref ), 'items' => self::listed( WWBS_Library::by_ref( $ref, 80, 6 ) ), 'library' => WWBS_Library::has_packs() );
+	}
+
+	public static function passage( $req ) {
+		$p = WWBS_Library::by_id( (string) $req['id'] );
+		if ( ! $p ) {
+			return self::bad( 'That passage isn’t in the library.', 404 );
+		}
+		unset( $p['caveat'], $p['src'] );
+		return $p;
+	}
+
+	public static function search( $req ) {
+		$q = trim( mb_substr( (string) $req['q'], 0, 200 ) );
+		if ( mb_strlen( $q ) < 3 ) {
+			return self::bad( 'Type a word or two to search for.' );
+		}
+		$hits = array_filter( WWBS_Library::by_words( $q, 40 ), function ( $h ) use ( $q ) { return $h['hits'] >= min( 2, count( array_unique( WWBS_Text::tokenize( $q ) ) ) ); } );
+		return array( 'items' => self::listed( array_slice( array_values( $hits ), 0, 30 ) ) );
+	}
+
+	public static function studies() {
+		return array( 'items' => WWBS_Studies::history( get_current_user_id() ), 'left' => WWBS_Access::left( get_current_user_id() ) );
+	}
+
+	public static function study_get( $req ) {
+		$s = WWBS_Studies::get( (int) $req['id'], get_current_user_id() );
+		return $s ? $s : self::bad( 'That study couldn’t be found.', 404 );
+	}
+
+	public static function study_delete( $req ) {
+		return array( 'deleted' => WWBS_Studies::forget( (int) $req['id'], get_current_user_id() ) );
+	}
+
+	/**
+	 * Begin a streamed answer (server-sent events) and return the function that sends each event. The study carries on
+	 * and is saved even if the student's connection drops; the page then asks for it by its id.
+	 */
+	private static function stream() {
+		ignore_user_abort( true );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 600 );
+		}
+		while ( ob_get_level() ) {
+			ob_end_clean();
+		}
+		nocache_headers();
+		header( 'Content-Type: text/event-stream; charset=utf-8' );
+		header( 'X-Accel-Buffering: no' );   // ask nginx not to hold the answer back
+		header( 'Content-Encoding: none' );
+		$last = 0;
+		return function ( $event, $data ) use ( &$last ) {
+			if ( 'beat' === $event ) {
+				if ( time() - $last < 5 ) {
+					return;
+				}
+				echo ": still working\n\n";
+			} else {
+				echo 'event: ' . $event . "\ndata: " . wp_json_encode( $data ) . "\n\n";
+			}
+			$last = time();
+			if ( function_exists( 'ob_flush' ) && ob_get_level() ) {
+				@ob_flush();
+			}
+			flush();
+		};
+	}
+
+	public static function study( $req ) {
+		$p   = $req->get_json_params();
+		$ref = WWBS_Refs::clean( isset( $p['ref'] ) ? $p['ref'] : null );
+		if ( ! $ref ) {
+			return self::bad( 'Choose a passage first: a chapter, or a few verses of one.' );
+		}
+		$emit = self::stream();
+		WWBS_Studies::generate( get_current_user_id(), array( 'ref' => $ref, 'mode' => isset( $p['mode'] ) ? (string) $p['mode'] : '', 'length' => isset( $p['length'] ) ? (string) $p['length'] : '' ), $emit );
+		exit;
+	}
+
+	public static function ask( $req ) {
+		$p    = $req->get_json_params();
+		$emit = self::stream();
+		WWBS_Studies::ask( get_current_user_id(), (int) $req['id'], isset( $p['question'] ) ? (string) $p['question'] : '', $emit );
+		exit;
+	}
+}

@@ -1,0 +1,87 @@
+<?php
+/**
+ * Plugin Name:       WellWrite Bible Study
+ * Description:       A Bible reader, a library of free commentaries and study guides, and AI-written studies drawn only from that library. For logged-in students; works with LearnDash. Add it to a page or lesson with [wellwrite_bible_study].
+ * Version:           0.1.0
+ * Requires at least: 5.9
+ * Requires PHP:      7.4
+ * Author:            Chris Gribble
+ * License:           MIT (code). The library texts and Bible versions keep their own licences; see the credits shown with each.
+ * Text Domain:       wellwrite-bible-study
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'WWBS_VERSION', '0.1.0' );
+define( 'WWBS_DIR', plugin_dir_path( __FILE__ ) );
+define( 'WWBS_URL', plugin_dir_url( __FILE__ ) );
+define( 'WWBS_DB_VERSION', '1' );
+
+require_once WWBS_DIR . 'includes/class-wwbs-refs.php';
+require_once WWBS_DIR . 'includes/class-wwbs-text.php';
+require_once WWBS_DIR . 'includes/class-wwbs-bible.php';
+require_once WWBS_DIR . 'includes/class-wwbs-apibible.php';
+require_once WWBS_DIR . 'includes/class-wwbs-library.php';
+require_once WWBS_DIR . 'includes/class-wwbs-importer.php';
+require_once WWBS_DIR . 'includes/class-wwbs-retrieve.php';
+require_once WWBS_DIR . 'includes/class-wwbs-prompts.php';
+require_once WWBS_DIR . 'includes/class-wwbs-verify.php';
+require_once WWBS_DIR . 'includes/class-wwbs-openrouter.php';
+require_once WWBS_DIR . 'includes/class-wwbs-access.php';
+require_once WWBS_DIR . 'includes/class-wwbs-studies.php';
+require_once WWBS_DIR . 'includes/class-wwbs-rest.php';
+require_once WWBS_DIR . 'includes/class-wwbs-admin.php';
+require_once WWBS_DIR . 'includes/class-wwbs-page.php';
+
+/** The plugin's settings, with their defaults. */
+function wwbs_settings() {
+	$defaults = array(
+		'model'          => WWBS_OpenRouter::DEFAULT_MODEL,
+		'private_hosts'  => 1,      // ask OpenRouter for hosts that don't keep what is sent
+		'access'         => 'any',  // any logged-in user | learndash (any course) | courses (the ones listed)
+		'courses'        => array(),
+		'studies_a_day'  => 5,
+		'asks_a_day'     => 20,
+		'monthly_budget' => 20,     // US dollars; 0 means no cap
+		'apibible'       => array(), // chosen API.Bible versions: [ { id, name, abbr } ]
+	);
+	$saved = get_option( 'wwbs_settings', array() );
+	return array_merge( $defaults, is_array( $saved ) ? $saved : array() );
+}
+
+register_activation_hook( __FILE__, array( 'WWBS_Library', 'create_tables' ) );
+
+add_action(
+	'plugins_loaded',
+	function () {
+		if ( get_option( 'wwbs_db_version' ) !== WWBS_DB_VERSION ) {
+			WWBS_Library::create_tables();
+		}
+		WWBS_Rest::init();
+		WWBS_Admin::init();
+		WWBS_Page::init();
+	}
+);
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	/** wp wwbs library [pack …]: download and load the library (all packs, or the ones named). */
+	WP_CLI::add_command(
+		'wwbs library',
+		function ( $args ) {
+			$r = WWBS_Importer::start( $args );
+			if ( is_wp_error( $r ) ) {
+				WP_CLI::error( $r->get_error_message() );
+			}
+			do {
+				$r = WWBS_Importer::step();
+				if ( is_wp_error( $r ) ) {
+					WP_CLI::error( $r->get_error_message() );
+				}
+				WP_CLI::log( $r['message'] );
+			} while ( empty( $r['done'] ) );
+			WP_CLI::success( 'Library ready.' );
+		}
+	);
+}

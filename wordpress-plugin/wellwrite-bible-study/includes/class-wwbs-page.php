@@ -1,0 +1,65 @@
+<?php
+/**
+ * The [wellwrite_bible_study] shortcode: the reader, the commentaries and the studies, for a logged-in student.
+ * Options: passage="John 15" (where to open), version="web".
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class WWBS_Page {
+	private static $shown = false;
+
+	public static function init() {
+		add_shortcode( 'wellwrite_bible_study', array( __CLASS__, 'shortcode' ) );
+	}
+
+	public static function shortcode( $atts ) {
+		$atts = shortcode_atts( array( 'passage' => '', 'version' => 'web' ), $atts, 'wellwrite_bible_study' );
+		if ( ! is_user_logged_in() ) {
+			return '<div class="wwbs-gate"><p>Please <a href="' . esc_url( wp_login_url( get_permalink() ) ) . '">log in</a> to use Bible study.</p></div>';
+		}
+		if ( ! WWBS_Access::allowed() ) {
+			return '<div class="wwbs-gate"><p>Bible study is for students enrolled in a course here.</p></div>';
+		}
+		if ( self::$shown ) {
+			return '';   // one to a page
+		}
+		self::$shown = true;
+		$uid         = get_current_user_id();
+		$start       = '' !== $atts['passage'] ? WWBS_Refs::parse( $atts['passage'] ) : null;
+		$modes       = array();
+		foreach ( WWBS_Prompts::modes() as $id => $m ) {
+			$modes[] = array( 'id' => $id, 'label' => $m['label'], 'about' => $m['about'] );
+		}
+		$lengths = array();
+		foreach ( WWBS_Prompts::lengths() as $id => $l ) {
+			$lengths[] = array( 'id' => $id, 'label' => $l['label'], 'words' => $l['words'] );
+		}
+		wp_enqueue_style( 'wwbs', WWBS_URL . 'assets/app.css', array(), WWBS_VERSION );
+		wp_enqueue_script( 'wwbs', WWBS_URL . 'assets/app.js', array(), WWBS_VERSION, true );
+		wp_add_inline_script(
+			'wwbs',
+			'window.WWBS = ' . wp_json_encode(
+				array(
+					'rest'     => esc_url_raw( rest_url( WWBS_Rest::NS ) ),
+					'nonce'    => wp_create_nonce( 'wp_rest' ),
+					'versions' => WWBS_Bible::versions(),
+					'version'  => (string) $atts['version'],
+					'books'    => WWBS_Refs::books(),
+					'start'    => $start ? $start : array( 42, 1, 0, 1, 0 ),
+					'modes'    => $modes,
+					'lengths'  => $lengths,
+					'library'  => WWBS_Library::installed(),
+					'hasPacks' => WWBS_Library::has_packs(),
+					'ai'       => WWBS_OpenRouter::has_key(),
+					'left'     => WWBS_Access::left( $uid ),
+					'admin'    => current_user_can( 'manage_options' ) ? admin_url( 'options-general.php?page=' . WWBS_Admin::PAGE ) : '',
+				)
+			) . ';',
+			'before'
+		);
+		return '<div id="wwbs-app" class="wwbs"><noscript>Bible study needs JavaScript turned on.</noscript></div>';
+	}
+}

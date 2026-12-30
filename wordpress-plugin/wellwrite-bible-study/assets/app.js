@@ -1,0 +1,486 @@
+/* WellWrite Bible Study: the reader, the commentaries and the studies. Plain JavaScript, no build step. */
+(function () {
+  'use strict';
+  var C = window.WWBS, root = document.getElementById('wwbs-app');
+  if (!C || !root) return;
+
+  // ---------- small helpers ----------
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag);
+    for (var k in attrs || {}) {
+      if (attrs[k] == null || attrs[k] === false) continue;
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), attrs[k]);
+      else if (k === 'class') el.className = attrs[k];
+      else el.setAttribute(k, attrs[k] === true ? '' : attrs[k]);
+    }
+    (Array.isArray(kids) ? kids : kids == null ? [] : [kids]).forEach(function (c) { if (c != null) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return el;
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function api(path, opts) {
+    opts = opts || {};
+    return fetch(C.rest + path, {
+      method: opts.method || 'GET', credentials: 'same-origin',
+      headers: Object.assign({ 'X-WP-Nonce': C.nonce }, opts.body ? { 'Content-Type': 'application/json' } : {}),
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        if (!r.ok) throw new Error((j && j.message) || (r.status === 403 ? 'Your session has ended. Reload the page and log in again.' : 'Something went wrong. Please try again.'));
+        return j;
+      });
+    });
+  }
+  function qs(o) { return Object.keys(o).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(o[k]); }).join('&'); }
+  function when(iso) { try { return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; } }
+  function remember(k, v) { try { if (v === undefined) return localStorage.getItem('wwbs.' + k); localStorage.setItem('wwbs.' + k, v); } catch (e) { return null; } }
+
+  // ---------- Markdown, as the studies use it (headings, bold, italics, lists), with source labels made into buttons ----------
+  function inline(s) {
+    return esc(s)
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
+      .replace(/\[(S\d+(?:\s*,\s*S\d+)*)\]/g, function (_, list) {
+        return list.split(/\s*,\s*/).map(function (l) { return '<button type="button" class="wwbs-cite" data-s="' + l.slice(1) + '" title="Show this source">' + l + '</button>'; }).join('');
+      });
+  }
+  function markdown(md) {
+    var out = [], list = null, para = [];
+    function flush() {
+      if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
+      if (list) { out.push('<' + list.tag + '>' + list.items.map(function (i) { return '<li>' + inline(i) + '</li>'; }).join('') + '</' + list.tag + '>'); list = null; }
+    }
+    String(md || '').split('\n').forEach(function (line) {
+      var m;
+      if (!line.trim()) { flush(); return; }
+      if ((m = line.match(/^(#{1,3})\s+(.+)$/))) { flush(); out.push('<h' + (m[1].length + 1) + '>' + inline(m[2]) + '</h' + (m[1].length + 1) + '>'); return; }
+      if ((m = line.match(/^\s*(\d+)[.)]\s+(.+)$/))) { if (para.length || (list && list.tag !== 'ol')) flush(); list = list || { tag: 'ol', items: [] }; list.items.push(m[2]); return; }
+      if ((m = line.match(/^\s*[-*•]\s+(.+)$/))) { if (para.length || (list && list.tag !== 'ul')) flush(); list = list || { tag: 'ul', items: [] }; list.items.push(m[1]); return; }
+      if ((m = line.match(/^>\s?(.*)$/))) { flush(); out.push('<blockquote>' + inline(m[1]) + '</blockquote>'); return; }
+      if (list) { list.items[list.items.length - 1] += ' ' + line.trim(); return; }
+      para.push(line.trim());
+    });
+    flush();
+    return out.join('');
+  }
+
+  // ---------- state ----------
+  var S = {
+    v: (C.versions.some(function (x) { return x.id === remember('v'); }) && remember('v')) || (C.versions.some(function (x) { return x.id === C.version; }) ? C.version : 'web'),
+    b: C.start[0], c: C.start[1], sel: C.start[2] ? [C.start[2], C.start[4] || C.start[2]] : null,
+    tab: 'commentary', mode: remember('mode') || C.modes[0].id, length: remember('length') || 'standard',
+    study: null, writing: false, left: C.left
+  };
+  if (!C.modes.some(function (m) { return m.id === S.mode; })) S.mode = C.modes[0].id;
+  if (!C.lengths.some(function (l) { return l.id === S.length; })) S.length = 'standard';
+  function ref() { return S.sel ? [S.b, S.c, S.sel[0], S.c, S.sel[1]] : [S.b, S.c, 0, S.c, 0]; }
+  function label() {
+    var n = C.books[S.b].name.replace(/^Psalms$/, 'Psalm');
+    return !S.sel ? n + ' ' + S.c : n + ' ' + S.c + ':' + S.sel[0] + (S.sel[1] !== S.sel[0] ? '–' + S.sel[1] : '');
+  }
+
+  // ---------- layout ----------
+  var bookSel = h('select', { 'aria-label': 'Book', onchange: function () { go(+bookSel.value, 1); } }, C.books.map(function (b, i) { return h('option', { value: i, text: b.name }); }));
+  var chapSel = h('select', { 'aria-label': 'Chapter', onchange: function () { go(S.b, +chapSel.value); } });
+  var verSel = h('select', { 'aria-label': 'Bible version', onchange: function () { S.v = verSel.value; remember('v', S.v); loadChapter(); } }, C.versions.map(function (v) { return h('option', { value: v.id, text: v.abbr || v.name, title: v.name }); }));
+  var goBox = h('input', { type: 'search', placeholder: 'Go to… e.g. Rom 8:28', 'aria-label': 'Go to a passage', class: 'wwbs-go' });
+  var goForm = h('form', { class: 'wwbs-goform', onsubmit: function (e) {
+    e.preventDefault();
+    if (!goBox.value.trim()) return;
+    api('/ref?' + qs({ text: goBox.value })).then(function (r) { goBox.value = ''; go(r.ref[0], r.ref[1], r.ref[2] ? [r.ref[2], r.ref[1] === r.ref[3] ? r.ref[4] : r.ref[2]] : null); }).catch(function (e2) { note(e2.message); });
+  } }, [goBox, h('button', { type: 'submit', text: 'Go' })]);
+  var noteEl = h('div', { class: 'wwbs-note', role: 'status' });
+  function note(t) { noteEl.textContent = t || ''; if (t) setTimeout(function () { if (noteEl.textContent === t) noteEl.textContent = ''; }, 6000); }
+  var textEl = h('div', { class: 'wwbs-text', tabindex: '0' });
+  var selBar = h('div', { class: 'wwbs-selbar' });
+  var copyEl = h('p', { class: 'wwbs-copyright' });
+  var reader = h('section', { class: 'wwbs-reader', 'aria-label': 'Bible' }, [
+    h('div', { class: 'wwbs-bar' }, [
+      h('button', { type: 'button', class: 'wwbs-nav', 'aria-label': 'Previous chapter', text: '‹', onclick: function () { step(-1); } }),
+      bookSel, chapSel, verSel,
+      h('button', { type: 'button', class: 'wwbs-nav', 'aria-label': 'Next chapter', text: '›', onclick: function () { step(1); } }),
+      goForm
+    ]),
+    noteEl, selBar, textEl, copyEl
+  ]);
+  var tabs = [['commentary', 'Commentaries'], ['study', 'Study'], ['mine', 'My studies']];
+  var tabBar = h('div', { class: 'wwbs-tabs', role: 'tablist' });
+  var panel = h('div', { class: 'wwbs-panel' });
+  var side = h('section', { class: 'wwbs-side' }, [tabBar, panel]);
+  root.appendChild(h('div', { class: 'wwbs-cols' }, [reader, side]));
+  verSel.value = S.v;
+
+  function drawTabs() {
+    clear(tabBar);
+    tabs.forEach(function (t) {
+      tabBar.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': S.tab === t[0] ? 'true' : 'false', class: S.tab === t[0] ? 'on' : '', text: t[1], onclick: function () { S.tab = t[0]; drawTabs(); drawPanel(); } }));
+    });
+  }
+
+  // ---------- the reader ----------
+  function step(d) {
+    var b = S.b, c = S.c + d;
+    if (c < 1) { if (b === 0) return; b--; c = C.books[b].chapters; }
+    else if (c > C.books[b].chapters) { if (b === C.books.length - 1) return; b++; c = 1; }
+    go(b, c);
+  }
+  function go(b, c, sel) {
+    S.b = b; S.c = c; S.sel = sel || null;
+    loadChapter();
+  }
+  var fumsSession = Math.random().toString(16).slice(2, 18);
+  function fums(token) {   // API.Bible's fair-use report for a passage shown, as their terms ask
+    if (!token) return;
+    var d = remember('device'); if (!d) { d = Math.random().toString(16).slice(2, 18); remember('device', d); }
+    new Image().src = 'https://fums.api.bible/f3?' + qs({ t: token, dId: d, sId: fumsSession });
+  }
+  var chapterSeq = 0;
+  function loadChapter() {
+    var seq = ++chapterSeq;
+    bookSel.value = S.b;
+    clear(chapSel);
+    for (var i = 1; i <= C.books[S.b].chapters; i++) chapSel.appendChild(h('option', { value: i, text: String(i) }));
+    chapSel.value = S.c;
+    textEl.setAttribute('aria-busy', 'true');
+    api('/chapter?' + qs({ v: S.v, b: S.b, c: S.c })).then(function (ch) {
+      if (seq !== chapterSeq) return;
+      drawChapter(ch);
+      fums(ch.fums);
+    }).catch(function (e) {
+      if (seq !== chapterSeq) return;
+      clear(textEl).appendChild(h('p', { class: 'wwbs-empty', text: e.message }));
+      if (S.v !== 'web') { S.v = 'web'; verSel.value = 'web'; }
+    }).then(function () { textEl.removeAttribute('aria-busy'); });
+    drawSel();
+    if (S.tab === 'commentary') drawPanel(); else if (S.tab === 'study' && !S.writing && !S.study) drawPanel();
+  }
+  function drawChapter(ch) {
+    clear(textEl);
+    textEl.appendChild(h('h2', { class: 'wwbs-chapter', text: ch.label }));
+    (ch.blocks || []).forEach(function (b) {
+      if (b[0] === 'h') { textEl.appendChild(h('h3', { class: 'wwbs-heading', text: b[1] })); return; }
+      var p = h('p', { class: b[0] === 'q' ? 'wwbs-poetry' : '' });
+      b[1].forEach(function (vt, i) {
+        var span = h('span', { class: 'wwbs-v', 'data-v': vt[0] }, [vt[0] ? h('sup', { text: String(vt[0]) }) : null, vt[1]]);
+        p.appendChild(span);
+        p.appendChild(b[0] === 'q' && i < b[1].length - 1 ? h('br') : document.createTextNode(' '));
+      });
+      textEl.appendChild(p);
+    });
+    if (!(ch.blocks || []).length) textEl.appendChild(h('p', { class: 'wwbs-empty', text: 'This chapter isn’t in this version.' }));
+    copyEl.textContent = ch.copyright || '';
+    paintSel();
+    var first = S.sel && textEl.querySelector('.wwbs-v.sel');
+    if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center' });
+  }
+  textEl.addEventListener('click', function (e) {
+    var el = e.target.closest ? e.target.closest('.wwbs-v') : null;
+    var v = el ? +el.getAttribute('data-v') : 0;
+    if (!v) return;
+    if (!S.sel || S.sel[0] !== S.sel[1]) S.sel = [v, v];            // start a new choice
+    else if (v === S.sel[0]) S.sel = null;                           // tap the same verse again: clear
+    else S.sel = [Math.min(v, S.sel[0]), Math.max(v, S.sel[0])];     // second tap: the range between
+    paintSel(); drawSel();
+    if (S.tab === 'commentary' || (S.tab === 'study' && !S.writing && !S.study)) drawPanel();
+  });
+  function paintSel() {
+    Array.prototype.forEach.call(textEl.querySelectorAll('.wwbs-v'), function (el) {
+      var v = +el.getAttribute('data-v');
+      el.classList.toggle('sel', !!S.sel && v >= S.sel[0] && v <= S.sel[1]);
+    });
+  }
+  function drawSel() {
+    clear(selBar);
+    if (!S.sel) { selBar.appendChild(h('span', { class: 'wwbs-hint', text: 'Tap a verse, then another, to choose a passage.' })); return; }
+    selBar.appendChild(h('strong', { text: label() }));
+    selBar.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Whole chapter', onclick: function () { S.sel = null; paintSel(); drawSel(); drawPanel(); } }));
+  }
+
+  // ---------- the panel ----------
+  function drawPanel() {
+    clear(panel);
+    if (S.tab === 'commentary') commentaryTab();
+    else if (S.tab === 'study') studyTab();
+    else mineTab();
+  }
+  function setupNote() {
+    return h('p', { class: 'wwbs-empty' }, ['The library of commentaries hasn’t been installed on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Install it in Settings → Bible Study.' }) : 'Please ask the site’s administrator.']);
+  }
+
+  // A commentary passage in a list: opens to its full text, with its credit.
+  function passageItem(it) {
+    var body = h('div', { class: 'wwbs-full' });
+    var d = h('details', { class: 'wwbs-item' }, [
+      h('summary', null, [h('span', { class: 'wwbs-item-title', text: it.section || it.work }), h('span', { class: 'wwbs-snippet', text: it.snippet })]),
+      body
+    ]);
+    d.addEventListener('toggle', function () {
+      if (!d.open || body.firstChild) return;
+      body.textContent = 'Opening…';
+      api('/passage?' + qs({ id: it.id })).then(function (p) {
+        clear(body);
+        p.text.split(/\n{2,}/).forEach(function (t) { if (t.trim()) body.appendChild(h('p', { text: t.trim() })); });
+        body.appendChild(credit(p));
+      }).catch(function (e) { body.textContent = e.message; });
+    });
+    return d;
+  }
+  function credit(p) {
+    return h('p', { class: 'wwbs-credit' }, [p.credit || (p.author + ', ' + p.work + (p.year ? ' (' + p.year + ')' : '')), p.url ? ' ' : null, p.url ? h('a', { href: p.url, target: '_blank', rel: 'noopener', text: 'Source' }) : null]);
+  }
+  function grouped(items) {   // by work, in the order the works first appear
+    var order = [], by = {};
+    items.forEach(function (it) { var k = it.author + '|' + it.work; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(it); });
+    return order.map(function (k) {
+      var first = by[k][0];
+      return h('div', { class: 'wwbs-work' }, [h('h4', null, [first.author === 'Tyndale House Publishers' ? first.work : first.author + ', ', first.author === 'Tyndale House Publishers' ? null : h('em', { text: first.work }), first.year ? ' (' + first.year + ')' : '']), h('div', null, by[k].map(passageItem))]);
+    });
+  }
+  var commentSeq = 0;
+  function commentaryTab() {
+    if (!C.hasPacks) { panel.appendChild(setupNote()); return; }
+    var seq = ++commentSeq, list = h('div', { class: 'wwbs-list', 'aria-live': 'polite' });
+    var box = h('input', { type: 'search', placeholder: 'Search the commentaries…', 'aria-label': 'Search the commentaries' });
+    panel.appendChild(h('form', { class: 'wwbs-search', onsubmit: function (e) {
+      e.preventDefault();
+      if (box.value.trim().length < 3) { onVerses(); return; }
+      seq = ++commentSeq; clear(list).appendChild(h('p', { class: 'wwbs-empty', text: 'Searching…' }));
+      api('/search?' + qs({ q: box.value })).then(function (r) {
+        if (seq !== commentSeq) return;
+        clear(list).appendChild(h('h3', { text: 'In the library: “' + box.value.trim() + '”' }));
+        if (!r.items.length) list.appendChild(h('p', { class: 'wwbs-empty', text: 'Nothing found. Try other words.' }));
+        grouped(r.items).forEach(function (g) { list.appendChild(g); });
+        list.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Back to ' + label(), onclick: function () { box.value = ''; onVerses(); } }));
+      }).catch(function (e2) { clear(list).appendChild(h('p', { class: 'wwbs-empty', text: e2.message })); });
+    } }, [box, h('button', { type: 'submit', text: 'Search' })]));
+    panel.appendChild(list);
+    function onVerses() {
+      seq = ++commentSeq; clear(list).appendChild(h('p', { class: 'wwbs-empty', text: 'Looking in the library…' }));
+      var r = ref();
+      api('/commentary?' + qs({ b: r[0], c: r[1], v1: r[2], v2: r[4] })).then(function (res) {
+        if (seq !== commentSeq) return;
+        clear(list).appendChild(h('h3', { text: 'On ' + res.label }));
+        if (!res.items.length) list.appendChild(h('p', { class: 'wwbs-empty', text: S.sel ? 'No commentary in the library is tagged to these verses. Try the whole chapter, or search.' : 'No commentary in the library is tagged to this chapter. Try searching.' }));
+        grouped(res.items).forEach(function (g) { list.appendChild(g); });
+      }).catch(function (e) { if (seq === commentSeq) clear(list).appendChild(h('p', { class: 'wwbs-empty', text: e.message })); });
+    }
+    onVerses();
+  }
+
+  // ---------- studies ----------
+  function leftText() {
+    if (!S.left || S.left.studies == null) return '';
+    return S.left.studies + (S.left.studies === 1 ? ' study' : ' studies') + ' left today';
+  }
+  function studyTab() {
+    if (S.study) { showStudy(S.study); return; }
+    if (!C.hasPacks) { panel.appendChild(setupNote()); return; }
+    if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI studies aren’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Add the OpenRouter key in Settings → Bible Study.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
+    var modeSel = h('select', { id: 'wwbs-mode', onchange: function () { S.mode = modeSel.value; remember('mode', S.mode); about.textContent = modeOf(S.mode).about; } }, C.modes.map(function (m) { return h('option', { value: m.id, text: m.label }); }));
+    var lenSel = h('select', { id: 'wwbs-len', onchange: function () { S.length = lenSel.value; remember('length', S.length); } }, C.lengths.map(function (l) { return h('option', { value: l.id, text: l.label + ' (about ' + l.words + ' words)' }); }));
+    modeSel.value = S.mode; lenSel.value = S.length;
+    var about = h('p', { class: 'wwbs-about', text: modeOf(S.mode).about });
+    var none = S.left && S.left.studies === 0;
+    panel.appendChild(h('div', { class: 'wwbs-start' }, [
+      h('h3', { text: 'Study ' + label() }),
+      h('p', { class: 'wwbs-about', text: 'A study is written by AI from what the commentaries in this library say on the passage, and nothing else. Its sources are listed with it so you can check them.' }),
+      h('label', { for: 'wwbs-mode', text: 'Kind of study' }), modeSel, about,
+      h('label', { for: 'wwbs-len', text: 'Length' }), lenSel,
+      h('div', { class: 'wwbs-actions' }, [
+        h('button', { type: 'button', class: 'wwbs-primary', disabled: none, text: 'Write the study', onclick: write }),
+        h('span', { class: 'wwbs-hint', text: none ? 'You’ve written today’s studies. You can write more tomorrow.' : leftText() })
+      ])
+    ]));
+  }
+  function modeOf(id) { return C.modes.filter(function (m) { return m.id === id; })[0] || C.modes[0]; }
+
+  /** A streamed request: calls on.phase/delta/start as they arrive, resolves with the 'done' data. */
+  function stream(path, body, on) {
+    return fetch(C.rest + path, { method: 'POST', credentials: 'same-origin', headers: { 'X-WP-Nonce': C.nonce, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      var type = res.headers.get('content-type') || '';
+      if (type.indexOf('text/event-stream') < 0) {
+        return res.json().catch(function () { return null; }).then(function (j) { throw new Error((j && j.message) || 'Something went wrong. Please try again.'); });
+      }
+      var done = null, failed = null, buf = '', dec = new TextDecoder();
+      function handle(block) {
+        var ev = 'message', data = '';
+        block.split('\n').forEach(function (l) { if (l.indexOf('event:') === 0) ev = l.slice(6).trim(); else if (l.indexOf('data:') === 0) data += l.slice(5).trim(); });
+        if (!data) return;
+        var j; try { j = JSON.parse(data); } catch (e) { return; }
+        if (ev === 'done') done = j; else if (ev === 'error') failed = new Error(j.message); else if (on[ev]) on[ev](j);
+      }
+      function finish() {
+        if (failed) throw failed;
+        if (done) return done;
+        var e = new Error('The connection dropped before it finished.'); e.dropped = true; throw e;
+      }
+      if (!res.body || !res.body.getReader) return res.text().then(function (t) { t.split('\n\n').forEach(handle); return finish(); });
+      var reader = res.body.getReader();
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) { if (buf.trim()) handle(buf); return finish(); }
+          buf += dec.decode(r.value, { stream: true });
+          var i; while ((i = buf.indexOf('\n\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 2); }
+          return pump();
+        }, function () { return finish(); });
+      }
+      return pump();
+    });
+  }
+  /** The connection dropped mid-study: the site carries on writing, so ask for it until it's there. */
+  function waitFor(id, phase, tries) {
+    tries = tries || 0;
+    return new Promise(function (resolve) { setTimeout(resolve, 4000); }).then(function () { return api('/study/' + id); }).then(function (s) {
+      if (s.status === 'done') return { study: s };
+      if (s.status === 'error') throw new Error(s.error || 'The study didn’t finish. Please try again.');
+      if (tries > 70) throw new Error('The study is taking too long. Look in My studies in a few minutes.');
+      phase('Still writing…');
+      return waitFor(id, phase, tries + 1);
+    });
+  }
+
+  function write() {
+    if (S.writing) return;
+    S.writing = true;
+    clear(panel);
+    var phase = h('p', { class: 'wwbs-phase', role: 'status', text: 'Starting…' });
+    var live = h('div', { class: 'wwbs-study wwbs-live' });
+    panel.appendChild(h('h3', { text: 'Study: ' + label() }));
+    panel.appendChild(phase); panel.appendChild(live);
+    var text = '', id = 0, timer = null;
+    function paint() { timer = null; live.innerHTML = markdown(text); }
+    var setPhase = function (t) { phase.textContent = t; };
+    stream('/study', { ref: ref(), mode: S.mode, length: S.length }, {
+      start: function (j) { id = j.id; },
+      phase: setPhase,
+      delta: function (piece) { text += piece; if (!timer) timer = setTimeout(paint, 250); }
+    }).catch(function (e) {
+      if (e.dropped && id) return waitFor(id, setPhase);
+      throw e;
+    }).then(function (r) {
+      S.writing = false; S.study = r.study; if (r.left) S.left = r.left;
+      S.tab = 'study'; drawTabs(); drawPanel();
+    }).catch(function (e) {
+      S.writing = false;
+      clear(panel);
+      panel.appendChild(h('p', { class: 'wwbs-error', role: 'alert', text: e.message }));
+      panel.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Back', onclick: drawPanel }));
+    });
+  }
+
+  var FLAG = { quote: 'Quotation marks were removed from wording that couldn’t be found in the sources: ', word: 'Not found in the sources: ', label: '', cut: '', uncited: '', questions: '' };
+  function flagList(flags) {
+    flags = (flags || []).filter(function (f) { return f.kind !== 'questions'; });
+    if (!flags.length) return null;
+    return h('div', { class: 'wwbs-flags' }, [h('strong', { text: 'Checked against the sources. Take care with:' }), h('ul', null, flags.map(function (f) { return h('li', { text: (FLAG[f.kind] || '') + (f.kind === 'quote' ? '“' + f.text + '”' : f.text) }); }))]);
+  }
+  /** The sources of a study or an answer: each opens to the exact extract the AI was given. */
+  function sourceList(sources, open) {
+    var wrap = h('details', { class: 'wwbs-sources', open: !!open }, [h('summary', { text: 'Sources (' + sources.length + ')' })]);
+    sources.forEach(function (s, i) {
+      var d = h('details', { class: 'wwbs-item', id: null, 'data-n': i + 1 }, [
+        h('summary', null, [h('span', { class: 'wwbs-tag', text: 'S' + (i + 1) }), ' ', s.author === 'Tyndale House Publishers' ? s.work : s.author + ', ' + s.work, s.year ? ' (' + s.year + ')' : '', s.section ? ': ' + s.section : '']),
+        h('div', { class: 'wwbs-full' }, s.text.split(/\n{2,}/).filter(function (t) { return t.trim(); }).map(function (t) { return h('p', { text: t.trim() }); }).concat([credit(s)]))
+      ]);
+      wrap.appendChild(d);
+    });
+    if (!sources.length) wrap.appendChild(h('p', { class: 'wwbs-empty', text: 'No commentary in the library covers this passage, so this keeps to the Bible text alone.' }));
+    return wrap;
+  }
+  /** Rendered AI text whose [S2] labels open source 2 in the list beside it. */
+  function cited(md, list) {
+    var el = h('div', { class: 'wwbs-study' });
+    el.innerHTML = markdown(md);
+    el.addEventListener('click', function (e) {
+      var n = e.target && e.target.getAttribute && e.target.getAttribute('data-s');
+      var item = n && list.querySelector('.wwbs-item[data-n="' + n + '"]');
+      if (!item) return;
+      list.open = true; item.open = true;
+      if (item.scrollIntoView) item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      item.classList.add('flash'); setTimeout(function () { item.classList.remove('flash'); }, 1600);
+    });
+    return el;
+  }
+  function showStudy(s) {
+    clear(panel);
+    var list = sourceList(s.sources || []);
+    var works = {}; (s.sources || []).forEach(function (x) { works[x.author === 'Tyndale House Publishers' ? x.work : x.author] = 1; });
+    var names = Object.keys(works);
+    panel.appendChild(h('div', { class: 'wwbs-studyhead' }, [
+      h('button', { type: 'button', class: 'wwbs-link', text: '‹ New study', onclick: function () { S.study = null; drawPanel(); } }),
+      h('button', { type: 'button', class: 'wwbs-link', text: 'Print', onclick: function () { document.body.classList.add('wwbs-printing'); window.print(); setTimeout(function () { document.body.classList.remove('wwbs-printing'); }, 500); } })
+    ]));
+    var art = h('article', { class: 'wwbs-article' });
+    art.appendChild(h('p', { class: 'wwbs-meta', text: s.label + ' · ' + s.modeLabel + ' · ' + when(s.at) }));
+    art.appendChild(h('p', { class: 'wwbs-ai' }, [h('strong', { text: 'Written by AI' }), names.length ? ' from ' + (s.sources.length) + ' extracts of ' + names.join(', ') + ', and from nothing else. Tap a label like ' : ' from the Bible text alone. ', names.length ? h('span', { class: 'wwbs-tag', text: 'S1' }) : null, names.length ? ' to read the extract a statement rests on. AI can still misread a source, so check anything you rely on.' : 'AI can still be wrong, so weigh it against the passage.']));
+    var fl = flagList(s.flags); if (fl) art.appendChild(fl);
+    art.appendChild(h('blockquote', { class: 'wwbs-passage' }, s.passageText.split('\n').map(function (l) { return h('p', { text: l }); }).concat([h('cite', { text: s.label + ' (World English Bible)' })])));
+    art.appendChild(cited(s.md, list));
+    art.appendChild(list);
+    if (s.barclay) art.appendChild(h('p', { class: 'wwbs-credit' }, ['Compare with William Barclay’s Daily Study Bible on ', h('a', { href: s.barclay.url, target: '_blank', rel: 'noopener', text: s.barclay.label + ' at StudyLight' }), ' (opens their site; not used in this study).']));
+    panel.appendChild(art);
+
+    // the conversation
+    var thread = h('div', { class: 'wwbs-thread' });
+    function addTurn(t) {
+      if (t.role === 'user') { thread.appendChild(h('p', { class: 'wwbs-q', text: t.content })); return; }
+      var l = sourceList(t.sources || []);
+      var box = h('div', { class: 'wwbs-a' }, [cited(t.content, l)]);
+      var f = flagList(t.flags); if (f) box.appendChild(f);
+      box.appendChild(l);
+      thread.appendChild(box);
+    }
+    (s.thread || []).forEach(addTurn);
+    var q = h('textarea', { rows: '2', maxlength: '1500', placeholder: 'Ask a question about this passage…', 'aria-label': 'Ask a question about this passage' });
+    var askBtn = h('button', { type: 'submit', class: 'wwbs-primary', text: 'Ask' });
+    var askNote = h('span', { class: 'wwbs-hint', role: 'status' });
+    var form = h('form', { class: 'wwbs-ask', onsubmit: function (e) {
+      e.preventDefault();
+      var question = q.value.trim();
+      if (!question || askBtn.disabled) return;
+      askBtn.disabled = true;
+      addTurn({ role: 'user', content: question });
+      var live = h('div', { class: 'wwbs-a wwbs-live' }); thread.appendChild(live);
+      var text = '';
+      stream('/study/' + s.id + '/ask', { question: question }, {
+        phase: function (t) { askNote.textContent = t; },
+        delta: function (p) { text += p; live.innerHTML = markdown(text); askNote.textContent = 'Writing…'; }
+      }).then(function (r) {
+        thread.removeChild(live);
+        s.thread = (s.thread || []).concat([{ role: 'user', content: question }, r.answer]);
+        addTurn(r.answer); q.value = ''; askNote.textContent = ''; if (r.left) S.left = r.left;
+      }).catch(function (e2) {
+        thread.removeChild(live); thread.removeChild(thread.lastChild);
+        askNote.textContent = e2.dropped ? 'The connection dropped. Reopen this study from My studies in a minute to see the answer.' : e2.message;
+      }).then(function () { askBtn.disabled = false; });
+    } }, [q, h('div', { class: 'wwbs-actions' }, [askBtn, askNote])]);
+    panel.appendChild(h('section', { class: 'wwbs-talk' }, [h('h3', { text: 'Ask about this passage' }), h('p', { class: 'wwbs-about', text: 'Answers come from the passage and the commentaries only. If they don’t cover your question, the answer will say so.' }), thread, form]));
+  }
+
+  function mineTab() {
+    panel.appendChild(h('p', { class: 'wwbs-empty', text: 'Opening your studies…' }));
+    api('/studies').then(function (r) {
+      S.left = r.left; clear(panel);
+      panel.appendChild(h('h3', { text: 'My studies' }));
+      if (!r.items.length) { panel.appendChild(h('p', { class: 'wwbs-empty', text: 'Studies you write are kept here. Only you can see them.' })); return; }
+      var ul = h('ul', { class: 'wwbs-mine' });
+      r.items.forEach(function (it) {
+        var li = h('li', null, [
+          h('button', { type: 'button', class: 'wwbs-open', onclick: function () {
+            api('/study/' + it.id).then(function (s) { S.study = s; S.tab = 'study'; drawTabs(); drawPanel(); }).catch(function (e) { note(e.message); });
+          } }, [h('strong', { text: it.title || it.label }), h('span', { text: it.label + ' · ' + it.modeLabel + ' · ' + when(it.at) })]),
+          h('button', { type: 'button', class: 'wwbs-link', 'aria-label': 'Delete ' + (it.title || it.label), text: 'Delete', onclick: function () {
+            if (!window.confirm('Delete this study? This can’t be undone.')) return;
+            api('/study/' + it.id, { method: 'DELETE' }).then(function () { if (S.study && S.study.id === it.id) S.study = null; ul.removeChild(li); }).catch(function (e) { note(e.message); });
+          } })
+        ]);
+        ul.appendChild(li);
+      });
+      panel.appendChild(ul);
+    }).catch(function (e) { clear(panel).appendChild(h('p', { class: 'wwbs-error', text: e.message })); });
+  }
+
+  drawTabs();
+  loadChapter();
+})();
