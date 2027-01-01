@@ -12,9 +12,10 @@ global $wpdb;
 foreach ( array( 'passages', 'refs', 'terms', 'studies', 'usage' ) as $wwbs_t ) {
 	$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'wwbs_' . $wwbs_t );   // phpcs:ignore WordPress.DB
 }
-foreach ( array( 'wwbs_settings', 'wwbs_packs', 'wwbs_import', 'wwbs_db_version', 'wwbs_openrouter_key', 'wwbs_apibible_key' ) as $wwbs_o ) {
+foreach ( array( 'wwbs_settings', 'wwbs_packs', 'wwbs_import', 'wwbs_db_version', 'wwbs_openrouter_key', 'wwbs_apibible_key', 'wwbs_access_set' ) as $wwbs_o ) {
 	delete_option( $wwbs_o );
 }
+delete_site_transient( 'wwbs_update_feed' );
 $wwbs_up  = wp_upload_dir();
 $wwbs_dir = trailingslashit( $wwbs_up['basedir'] ) . 'wwbs-library';
 if ( is_dir( $wwbs_dir ) ) {

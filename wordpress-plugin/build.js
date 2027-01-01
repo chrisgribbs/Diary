@@ -6,7 +6,7 @@
  *   data/kjv/NN.json       the King James Version, the same way
  *   data/web-flat.txt      the WEB as plain lower-case words, for checking that a quotation really is Scripture
  *   data/classics.json     the 147 classics of Christian formation (the app's built-in pack)
- * Then zips the plugin as dist/wellwrite-bible-study.zip (needs the `zip` command; skipped with --no-zip).
+ * Then writes dist/update.json (what sites read to find a newer version) and zips the plugin as dist/wellwrite-bible-study.zip (needs the `zip` command; skipped with --no-zip).
  *
  *   node wordpress-plugin/build.js
  */
@@ -45,9 +45,31 @@ const classics = JSON.parse(fs.readFileSync(path.join(root, 'src', 'readings', '
 fs.writeFileSync(path.join(out, 'classics.json'), JSON.stringify({ version: classics.version || 1, items: (classics.items || []).filter(it => it.text && it.author).map(({ text, author, source, themes }) => ({ text, author, source, themes })) }));
 console.log('data written to', path.relative(root, out));
 
+// update.json: what a site reads to learn there is a newer version (see includes/class-wwbs-updater.php).
+// The version comes from the plugin's header, and the notes from the Changelog in readme.txt.
+const dist = path.join(__dirname, 'dist');
+fs.mkdirSync(dist, { recursive: true });
+const main = fs.readFileSync(path.join(__dirname, 'wellwrite-bible-study', 'wellwrite-bible-study.php'), 'utf8');
+const readme = fs.readFileSync(path.join(__dirname, 'wellwrite-bible-study', 'readme.txt'), 'utf8');
+const head = k => ((main.match(new RegExp('^ \\* ' + k + ':\\s*(.+)$', 'm')) || readme.match(new RegExp('^' + k + ':\\s*(.+)$', 'm')) || [])[1] || '').trim();
+const version = head('Version');
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('No version in the plugin header');
+if (!main.includes(`define( 'WWBS_VERSION', '${version}' );`) || head('Stable tag') !== version) throw new Error('The version in the header, WWBS_VERSION and readme.txt’s Stable tag must all be ' + version);
+const changes = [];
+for (const part of (readme.split(/^== Changelog ==$/m)[1] || '').split(/^= /m).slice(1)) {
+  const [first, ...rest] = part.split('\n');
+  changes.push({ version: first.replace(/\s*=\s*$/, '').trim(), notes: rest.filter(l => /^\*\s+/.test(l)).map(l => l.replace(/^\*\s+/, '').trim()) });
+}
+if (!changes.length || changes[0].version !== version) throw new Error('readme.txt’s Changelog needs an entry for ' + version + ' at the top');
+fs.writeFileSync(path.join(dist, 'update.json'), JSON.stringify({
+  version,
+  package: 'https://github.com/chrisgribbs/Diary/releases/download/wp-plugin/wellwrite-bible-study.zip',
+  requires: head('Requires at least'), requires_php: head('Requires PHP'), tested: head('Tested up to'),
+  released: new Date().toISOString().slice(0, 10), changes
+}, null, 1));
+console.log('update.json for version', version);
+
 if (!process.argv.includes('--no-zip')) {
-  const dist = path.join(__dirname, 'dist');
-  fs.mkdirSync(dist, { recursive: true });
   const zip = path.join(dist, 'wellwrite-bible-study.zip');
   fs.rmSync(zip, { force: true });
   execFileSync('zip', ['-rqX', zip, 'wellwrite-bible-study', '-x', '*.DS_Store'], { cwd: __dirname });

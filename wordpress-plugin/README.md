@@ -23,3 +23,11 @@ The PHP in `wellwrite-bible-study/includes` is a port of `src/study/*.js`. When 
 Both print the sources chosen for each passage; the lists must match. `tests/mock-or.js` is a pretend OpenRouter that writes a study breaking every rule, to see the checks catch it (point the site at it with `define( 'WWBS_OPENROUTER_BASE', 'http://127.0.0.1:8898' );`).
 
 Not in the plugin yet: search by meaning (embeddings), starting from a theme, bookmarks, audio.
+
+## Releasing a new version
+
+Sites update from inside WordPress (`includes/class-wwbs-updater.php`): they read `update.json` beside the zip on the prerelease `wp-plugin`. To release:
+
+1. Bump the version in three places, which `build.js` checks agree: the `Version:` header and `WWBS_VERSION` in `wellwrite-bible-study.php`, and `Stable tag:` in `readme.txt`.
+2. Add the version's notes at the top of `== Changelog ==` in `readme.txt` (they are what site owners see under "what's new").
+3. Merge to main. The workflow uploads the zip, then `update.json`; sites see the new version at their next check.

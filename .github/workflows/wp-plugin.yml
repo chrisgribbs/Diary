@@ -28,4 +28,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view wp-plugin >/dev/null 2>&1 || gh release create wp-plugin --prerelease --title "WellWrite Bible Study (WordPress plugin)" --notes "The newest build of the WordPress plugin. Upload the zip at Plugins → Add New → Upload Plugin."
+          # The zip first, then update.json: sites only hear of the new version once its zip is there.
           gh release upload wp-plugin wordpress-plugin/dist/wellwrite-bible-study.zip --clobber
+          gh release upload wp-plugin wordpress-plugin/dist/update.json --clobber

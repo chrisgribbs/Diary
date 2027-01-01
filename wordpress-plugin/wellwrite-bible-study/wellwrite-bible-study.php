@@ -2,10 +2,11 @@
 /**
  * Plugin Name:       WellWrite Bible Study
  * Description:       A Bible reader, a library of free commentaries and study guides, and AI-written studies drawn only from that library. For logged-in students; works with LearnDash. Add it to a page or lesson with [wellwrite_bible_study].
- * Version:           0.2.0
+ * Version:           0.3.0
  * Requires at least: 5.9
  * Requires PHP:      7.4
  * Author:            Chris Gribble
+ * Update URI:        https://github.com/chrisgribbs/Diary
  * License:           MIT (code). The library texts and Bible versions keep their own licences; see the credits shown with each.
  * Text Domain:       wellwrite-bible-study
  */
@@ -14,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WWBS_VERSION', '0.2.0' );
+define( 'WWBS_VERSION', '0.3.0' );
 define( 'WWBS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WWBS_URL', plugin_dir_url( __FILE__ ) );
 define( 'WWBS_DB_VERSION', '1' );
@@ -34,6 +35,7 @@ require_once WWBS_DIR . 'includes/class-wwbs-studies.php';
 require_once WWBS_DIR . 'includes/class-wwbs-rest.php';
 require_once WWBS_DIR . 'includes/class-wwbs-admin.php';
 require_once WWBS_DIR . 'includes/class-wwbs-page.php';
+require_once WWBS_DIR . 'includes/class-wwbs-updater.php';
 
 /** The plugin's settings, with their defaults. */
 function wwbs_settings() {
@@ -62,6 +64,7 @@ add_action(
 		WWBS_Rest::init();
 		WWBS_Admin::init();
 		WWBS_Page::init();
+		WWBS_Updater::init();
 	}
 );
 
