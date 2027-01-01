@@ -3,7 +3,7 @@ Contributors: chrisgribble
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: MIT
 
 A Bible reader, a library of free commentaries, and AI-written studies drawn only from that library, for logged-in students.
@@ -19,3 +19,17 @@ What is sent to the AI service (OpenRouter): the passage in the World English Bi
 == Credits ==
 
 Bible text: World English Bible and King James Version (public domain). Library: public-domain works, each credited where it is shown, and Tyndale Open Study Notes and Tyndale Open Bible Dictionary (CC BY-SA 4.0).
+
+== Changelog ==
+
+= 0.3.0 =
+* Updates from inside WordPress: new versions show on the Plugins and Updates pages, with a "Check for updates now" button and automatic updates if you want them.
+* The Bible Study panel is laid out as four numbered steps, shown on every tab with what is done and what is next.
+* "Create a Bible Study page for me" button.
+
+= 0.2.0 =
+* Bible Study has its own panel in the dashboard menu.
+* OpenRouter is connected by logging in and pressing Authorize; no key to paste.
+
+= 0.1.0 =
+* First version: Bible reader, commentaries, AI studies from the library only, follow-up questions, saved studies.
