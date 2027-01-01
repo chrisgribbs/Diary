@@ -12,7 +12,10 @@
  *   POST answer                          "AI search": a question or topic answered from the library (streams)
  *   GET  study/<id>   DELETE study/<id>  a saved study
  *   POST study/<id>/ask                  a follow-up question (streams)
- *   GET  studies                         my saved studies
+ *   GET  studies                         my saved studies (and any study still being written)
+ *   POST state                           remember where I am (passage, version, tab, open study), to return to
+ *
+ * Reading, looking at commentaries, searching and every AI request are written to the record (WWBS_Activity).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -26,7 +29,10 @@ class WWBS_Rest {
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 	}
 
-	public static function may() {
+	public static function may( $req = null ) {
+		if ( $req instanceof WP_REST_Request ) {   // which page or lesson this is happening on, for the record
+			WWBS_Activity::set_place( $req->get_header( 'x_wwbs_post' ) );
+		}
 		if ( ! is_user_logged_in() ) {
 			return new WP_Error( 'wwbs_login', 'Please log in to use WellWrite.', array( 'status' => 401 ) );
 		}
@@ -46,6 +52,7 @@ class WWBS_Rest {
 		$r( '/passage', 'GET', 'passage' );
 		$r( '/search', 'GET', 'search' );
 		$r( '/studies', 'GET', 'studies' );
+		$r( '/state', 'POST', 'state' );
 		$r( '/study', 'POST', 'study' );
 		$r( '/answer', 'POST', 'answer' );
 		$r( '/study/(?P<id>\d+)', 'GET', 'study_get' );
@@ -77,6 +84,7 @@ class WWBS_Rest {
 		if ( isset( WWBS_Bible::BUILT_IN[ $v ] ) ) {
 			$out['v']      = $v;
 			$out['blocks'] = WWBS_Bible::chapter( $v, $b, $c );
+			WWBS_Activity::log( 'read', $out['label'] . ' (' . WWBS_Bible::BUILT_IN[ $v ]['abbr'] . ')', array(), 0, 10 * MINUTE_IN_SECONDS );
 			return $out;
 		}
 		if ( ! preg_match( '/^[A-Za-z0-9-]{4,64}$/', $v ) ) {
@@ -86,6 +94,13 @@ class WWBS_Rest {
 		if ( is_wp_error( $ch ) ) {
 			return self::bad( $ch->get_error_message(), 502 );
 		}
+		$abbr = $v;
+		foreach ( WWBS_Bible::versions() as $ver ) {
+			if ( $ver['id'] === $v ) {
+				$abbr = $ver['abbr'] ? $ver['abbr'] : $ver['name'];
+			}
+		}
+		WWBS_Activity::log( 'read', $out['label'] . ' (' . $abbr . ')', array(), 0, 10 * MINUTE_IN_SECONDS );
 		return array_merge( $out, array( 'v' => $v ), $ch );
 	}
 
@@ -113,7 +128,11 @@ class WWBS_Rest {
 		if ( ! $ref ) {
 			return self::bad( 'That passage isn’t in the Bible.', 404 );
 		}
-		return array( 'ref' => $ref, 'label' => WWBS_Refs::label( $ref ), 'items' => self::listed( WWBS_Library::by_ref( $ref, 80, 6 ) ), 'library' => WWBS_Library::has_packs() );
+		$items = self::listed( WWBS_Library::by_ref( $ref, 80, 6 ) );
+		if ( ! empty( $req['seen'] ) ) {   // the page says the student has the Commentaries tab in front of them
+			WWBS_Activity::log( 'commentary', 'Commentaries on ' . WWBS_Refs::label( $ref ), array( 'found' => count( $items ) ), 0, 10 * MINUTE_IN_SECONDS );
+		}
+		return array( 'ref' => $ref, 'label' => WWBS_Refs::label( $ref ), 'items' => $items, 'library' => WWBS_Library::has_packs() );
 	}
 
 	public static function passage( $req ) {
@@ -122,6 +141,7 @@ class WWBS_Rest {
 			return self::bad( 'That passage isn’t in the library.', 404 );
 		}
 		unset( $p['src'] );
+		WWBS_Activity::log( 'opened', ( 'Tyndale House Publishers' === $p['author'] ? $p['work'] : $p['author'] . ', ' . $p['work'] ) . ( $p['section'] ? ': ' . $p['section'] : '' ), array( 'passage' => $p['id'] ), 0, 10 * MINUTE_IN_SECONDS );
 		return $p;
 	}
 
@@ -131,15 +151,30 @@ class WWBS_Rest {
 			return self::bad( 'Type a word or two to search for.' );
 		}
 		$hits = array_filter( WWBS_Library::by_words( $q, 40 ), function ( $h ) use ( $q ) { return $h['hits'] >= min( 2, count( array_unique( WWBS_Text::tokenize( $q ) ) ) ); } );
-		return array( 'items' => self::listed( array_slice( array_values( $hits ), 0, 30 ) ) );
+		$items = self::listed( array_slice( array_values( $hits ), 0, 30 ) );
+		WWBS_Activity::log( 'search', $q, array( 'found' => count( $items ) ), 0, MINUTE_IN_SECONDS );
+		return array( 'items' => $items );
 	}
 
 	public static function studies() {
-		return array( 'items' => WWBS_Studies::history( get_current_user_id() ), 'left' => WWBS_Access::left( get_current_user_id() ) );
+		return array( 'items' => WWBS_Studies::history( get_current_user_id() ), 'left' => WWBS_Access::left( get_current_user_id() ), 'writing' => WWBS_Studies::writing( get_current_user_id() ) );
+	}
+
+	/** Where the student is, kept with their account so the page opens there next time, on any device. */
+	public static function state( $req ) {
+		$p   = $req->get_json_params();
+		$ref = WWBS_Refs::clean( isset( $p['ref'] ) ? $p['ref'] : null );
+		$v   = isset( $p['v'] ) && preg_match( '/^[A-Za-z0-9-]{2,64}$/', (string) $p['v'] ) ? (string) $p['v'] : 'web';
+		$tab = isset( $p['tab'] ) && in_array( $p['tab'], array( 'bible', 'commentary', 'study', 'ask', 'mine' ), true ) ? $p['tab'] : 'commentary';
+		update_user_meta( get_current_user_id(), 'wwbs_state', array( 'ref' => $ref, 'v' => $v, 'tab' => $tab, 'study' => isset( $p['study'] ) ? (int) $p['study'] : 0, 'answer' => isset( $p['answer'] ) ? (int) $p['answer'] : 0 ) );
+		return array( 'saved' => true );
 	}
 
 	public static function study_get( $req ) {
 		$s = WWBS_Studies::get( (int) $req['id'], get_current_user_id() );
+		if ( $s && ! empty( $req['reopen'] ) && 'done' === $s['status'] ) {
+			WWBS_Activity::log( 'reopened', ( $s['title'] ? $s['title'] . ' · ' : '' ) . $s['label'], array( 'kind' => $s['modeLabel'] ), $s['id'], 10 * MINUTE_IN_SECONDS );
+		}
 		return $s ? $s : self::bad( 'That study couldn’t be found.', 404 );
 	}
 

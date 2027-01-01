@@ -3,7 +3,7 @@ Contributors: chrisgribble
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.4.0
+Stable tag: 0.5.0
 License: MIT
 
 A Bible reader, a library of free commentaries, and AI-written studies drawn only from that library, for logged-in students.
@@ -21,6 +21,12 @@ What is sent to the AI service (OpenRouter): the passage in the World English Bi
 Bible text: World English Bible and King James Version (public domain). Library: public-domain works, each credited where it is shown, and Tyndale Open Study Notes and Tyndale Open Bible Dictionary (CC BY-SA 4.0).
 
 == Changelog ==
+
+= 0.5.0 =
+* Student records: everything each logged-in student reads, searches for, asks and writes is recorded with the date and time. View it by student, action, course and date in the new Student records tab, open any study in full, and download it as a spreadsheet.
+* A study a student removes from their list is hidden from them but kept in the records.
+* While the AI works you see each step, what it is searching for, the list of extracts it is reading and how long it has been.
+* A study carries on if you leave the page, and is there when you come back. The page also reopens at the passage, tab and study you were on.
 
 = 0.4.0 =
 * Now called WellWrite, in the dashboard menu and everywhere students see it. The shortcode is [wellwrite]; pages using [wellwrite_bible_study] keep working.

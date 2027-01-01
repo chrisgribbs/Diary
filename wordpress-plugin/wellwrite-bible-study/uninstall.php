@@ -1,7 +1,11 @@
 <?php
 /**
- * Deleting the plugin removes what it added: its tables (the library index, saved studies, the usage record),
- * its settings and keys, and the library's text files. Deactivating keeps everything.
+ * Deleting the plugin removes the library (its index tables and text files), the settings and the keys.
+ *
+ * It does NOT remove what students did: the tables wwbs_studies (every study and AI search in full), wwbs_activity
+ * (the record of each action) and wwbs_usage stay in the database, because a training provider may be required to
+ * keep them. To erase them as well, a database administrator drops those three tables by hand.
+ * Deactivating keeps everything.
  */
 
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
@@ -9,7 +13,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 
 global $wpdb;
-foreach ( array( 'passages', 'refs', 'terms', 'studies', 'usage' ) as $wwbs_t ) {
+foreach ( array( 'passages', 'refs', 'terms' ) as $wwbs_t ) {
 	$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'wwbs_' . $wwbs_t );   // phpcs:ignore WordPress.DB
 }
 foreach ( array( 'wwbs_settings', 'wwbs_packs', 'wwbs_import', 'wwbs_db_version', 'wwbs_openrouter_key', 'wwbs_apibible_key', 'wwbs_access_set' ) as $wwbs_o ) {

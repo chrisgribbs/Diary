@@ -1,11 +1,12 @@
 // A pretend OpenRouter for testing the plugin: checks a key, and "writes" a study that tests every check.
 const http = require('http');
-const seen = []; let pending = null; let apiCalls = 0;
+const seen = []; let pending = null; let apiCalls = 0; let slow = 0;
 http.createServer((req, res) => {
   let body = '';
   req.on('data', d => body += d);
   req.on('end', () => {
     if (req.url === '/_seen') { res.end(JSON.stringify(seen)); return; }
+    if (req.url.startsWith('/_slow?')) { slow = +req.url.split('=')[1] || 0; res.end('ok'); return; }   // /_slow?ms=2000: wait before writing, and write slowly
     // A pretend API.Bible (point the site at it with WWBS_APIBIBLE_BASE = http://127.0.0.1:8898/apibible).
     if (req.url.startsWith('/apibible/')) {
       const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -48,11 +49,12 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write(': OPENROUTER PROCESSING\n\n');
     const pieces = text.match(/[\s\S]{1,40}/g); let i = 0;
-    const t = setInterval(() => {
+    const beat = setInterval(() => res.write(': OPENROUTER PROCESSING\n\n'), 1000);
+    setTimeout(() => { clearInterval(beat); const t = setInterval(() => {
       if (i < pieces.length) { res.write('data: ' + JSON.stringify({ model: 'test/model', choices: [{ delta: { content: pieces[i++] } }] }) + '\n\n'); return; }
       clearInterval(t);
       res.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 200, cost: 0.0123 } }) + '\n\n');
       res.end('data: [DONE]\n\n');
-    }, 15);
+    }, slow ? 120 : 15); }, slow);
   });
 }).listen(8898, '127.0.0.1');

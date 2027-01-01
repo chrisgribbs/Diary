@@ -4,7 +4,8 @@
  *
  * It is laid out as the four steps to full use, shown across the top of every tab with what is done and what is
  * next: 1 install the library, 2 connect the AI, 3 choose who can use it, 4 add it to a page. "Get started" is the
- * checklist; each step has its own tab; Bible versions and Updates are the optional extras. Each tab saves only
+ * checklist; each step has its own tab; Bible versions is the optional step 5; Student records shows and exports
+ * what every student has done (see WWBS_Activity); Updates checks for new versions. Each tab saves only
  * its own settings.
  *
  * OpenRouter is connected by signing in there and pressing Authorize (OAuth with PKCE), so nobody handles a key:
@@ -29,6 +30,7 @@ class WWBS_Admin {
 		add_action( 'admin_post_wwbs_or_disconnect', array( __CLASS__, 'disconnect' ) );
 		add_action( 'admin_post_wwbs_make_page', array( __CLASS__, 'make_page' ) );
 		add_action( 'admin_post_wwbs_check_updates', array( __CLASS__, 'check_updates' ) );
+		add_action( 'admin_post_wwbs_export', array( __CLASS__, 'export' ) );
 		add_action( 'save_post', function () { delete_transient( 'wwbs_pages' ); } );
 		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( WWBS_DIR . 'wellwrite-bible-study.php' ), array( __CLASS__, 'link' ) );
@@ -191,6 +193,8 @@ class WWBS_Admin {
 					$s['apibible'] = array_values( array_filter( $list, function ( $v ) use ( $picks ) { return in_array( $v['id'], $picks, true ); } ) );
 				}
 			}
+		} elseif ( 'records' === $tab ) {
+			$s['record_notice'] = isset( $in['record_notice'] ) ? sanitize_text_field( mb_substr( (string) $in['record_notice'], 0, 300 ) ) : '';
 		} elseif ( 'updates' === $tab ) {
 			WWBS_Updater::set_auto( ! empty( $in['auto_update'] ) );
 		} else {
@@ -283,7 +287,7 @@ class WWBS_Admin {
 		);
 	}
 
-	const TABS = array( 'setup' => 'Get started', 'library' => '1. Library', 'ai' => '2. AI', 'students' => '3. Students', 'bibles' => '5. Bible versions', 'updates' => 'Updates' );
+	const TABS = array( 'setup' => 'Get started', 'library' => '1. Library', 'ai' => '2. AI', 'students' => '3. Students', 'bibles' => '5. Bible versions', 'records' => 'Student records', 'updates' => 'Updates' );
 
 	private static function styles() {
 		?>
@@ -435,7 +439,7 @@ class WWBS_Admin {
 		echo '</div>';
 
 		echo '<h2 style="margin-top:26px">Once it’s running</h2><div class="wwbs-step"><p><strong>This month:</strong> US$' . esc_html( number_format( $month['usd'], 2 ) ) . ' of AI over ' . esc_html( number_format_i18n( $month['requests'] ) ) . ' requests' . ( (float) $s['monthly_budget'] > 0 ? ', of a US$' . esc_html( number_format( (float) $s['monthly_budget'], 2 ) ) . ' budget' : '' ) . '.</p>';
-		echo '<p><a href="' . esc_url( self::url( array( 'tab' => 'updates' ) ) ) . '">Check for updates</a> (you have version ' . esc_html( WWBS_VERSION ) . ').</p></div>';
+		echo '<p><a href="' . esc_url( self::url( array( 'tab' => 'records' ) ) ) . '"><strong>Student records</strong></a>: ' . esc_html( number_format_i18n( WWBS_Activity::count( array() ) ) ) . ' actions recorded so far, to view or download. &nbsp; <a href="' . esc_url( self::url( array( 'tab' => 'updates' ) ) ) . '">Check for updates</a> (you have version ' . esc_html( WWBS_VERSION ) . ').</p></div>';
 	}
 
 	// ---------- Step 1 ----------
@@ -633,6 +637,154 @@ class WWBS_Admin {
 		echo '</div>';
 		self::form_open( 'updates' );
 		echo '<table class="form-table" role="presentation"><tr><th scope="row">Automatic updates</th><td><label><input type="checkbox" name="auto_update" value="1" ' . checked( WWBS_Updater::auto(), true, false ) . '> Install new versions of WellWrite automatically</label><p class="description">WordPress then updates it in the background, usually within a day of a new version. Leave this off to update by hand with the button above.</p></td></tr></table>';
+		self::form_close();
+	}
+
+	// ---------- the record of what students did ----------
+	private static function filters() {
+		$f = array();
+		foreach ( array( 'user', 'kind', 'course', 'from', 'to' ) as $k ) {
+			$f[ $k ] = isset( $_GET[ $k ] ) ? sanitize_text_field( wp_unslash( $_GET[ $k ] ) ) : '';   // phpcs:ignore WordPress.Security.NonceVerification
+		}
+		return $f;
+	}
+
+	/** "Download as a spreadsheet": the record, with the same filters as on screen. */
+	public static function export() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'Not allowed.', 403 );
+		}
+		check_admin_referer( 'wwbs_export' );
+		WWBS_Activity::export( self::filters() );
+	}
+
+	/** Study text as plain, safe HTML for the record (headings and paragraphs; nothing the AI wrote is run as markup). */
+	private static function plain( $md ) {
+		$out = '';
+		foreach ( preg_split( '/\n{2,}/', trim( (string) $md ) ) as $block ) {
+			$block = trim( $block );
+			if ( '' === $block ) {
+				continue;
+			}
+			if ( preg_match( '/^(#{1,3})\s+(.+)$/', $block, $m ) ) {
+				$out .= '<h' . ( strlen( $m[1] ) + 2 ) . '>' . esc_html( $m[2] ) . '</h' . ( strlen( $m[1] ) + 2 ) . '>';
+			} else {
+				$out .= '<p>' . nl2br( esc_html( $block ) ) . '</p>';
+			}
+		}
+		return $out;
+	}
+
+	private static function record_study( $id ) {
+		$s = WWBS_Studies::for_record( $id );
+		echo '<p><a href="' . esc_url( self::url( array( 'tab' => 'records' ) ) ) . '">← Back to the records</a></p>';
+		if ( ! $s ) {
+			echo '<p>That study isn’t in the records.</p>';
+			return;
+		}
+		$u     = get_userdata( $s['user_id'] );
+		$where = WWBS_Activity::where_label( array( 'post_id' => $s['post_id'], 'course_id' => $s['course_id'] ) );
+		echo '<h2>Study no. ' . (int) $s['id'] . ': ' . esc_html( $s['title'] ? $s['title'] : $s['label'] ) . '</h2>';
+		echo '<table class="widefat striped" style="max-width:760px"><tbody>';
+		$row = function ( $k, $v ) {
+			echo '<tr><th scope="row" style="width:200px">' . esc_html( $k ) . '</th><td>' . esc_html( $v ) . '</td></tr>';
+		};
+		$row( 'Student', $u ? $u->display_name . ' (' . $u->user_login . ')' : 'User ' . $s['user_id'] . ' (account removed)' );
+		$row( 'When', WWBS_Activity::when( $s['created'] ) . ' (' . wp_timezone_string() . ')' );
+		$row( 'Kind', $s['modeLabel'] . ( $s['length'] ? ', ' . $s['length'] . ' length' : '' ) );
+		$row( 'search' === $s['mode'] ? 'Question or topic' : 'Passage', $s['label'] );
+		if ( ! empty( $s['looked'] ) ) {
+			$row( 'Passages it looked in', implode( '; ', wp_list_pluck( $s['looked'], 'label' ) ) );
+		}
+		$row( 'Where', $where ? $where : '(not recorded)' );
+		$row( 'Outcome', 'done' === $s['status'] ? 'Completed' : ( 'error' === $s['status'] ? 'Failed: ' . $s['error'] : 'Still being written' ) );
+		$row( 'AI model', $s['model'] );
+		$row( 'AI cost', 'US$' . number_format( $s['cost'], 4 ) );
+		$row( 'In the student’s list', $s['hidden'] ? 'No: they removed it on ' . WWBS_Activity::when( $s['hidden'] ) . ' (kept here)' : 'Yes' );
+		echo '</tbody></table>';
+		if ( $s['flags'] ) {
+			echo '<h3>What the checks flagged</h3><ul style="list-style:disc;margin-left:20px">';
+			foreach ( $s['flags'] as $fl ) {
+				echo '<li>' . esc_html( ( 'quote' === $fl['kind'] ? 'Quotation marks removed (wording not found in the sources): ' : ( 'word' === $fl['kind'] ? 'Word not found in the sources: ' : '' ) ) . $fl['text'] ) . '</li>';
+			}
+			echo '</ul>';
+		}
+		echo '<h3>What the AI wrote</h3><div class="wwbs-step">' . self::plain( $s['md'] ) . '</div>';   // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in plain()
+		echo '<h3>The sources it was given (' . count( $s['sources'] ) . ')</h3>';
+		foreach ( $s['sources'] as $i => $x ) {
+			echo '<details class="wwbs-step" style="padding:8px 14px;margin:6px 0"><summary><strong>S' . ( (int) $i + 1 ) . '</strong> ' . esc_html( ( 'Tyndale House Publishers' === $x['author'] ? $x['work'] : $x['author'] . ', ' . $x['work'] ) . ( $x['year'] ? ' (' . $x['year'] . ')' : '' ) . ( $x['section'] ? ': ' . $x['section'] : '' ) ) . '</summary>' . self::plain( $x['text'] ) . '</details>';   // phpcs:ignore WordPress.Security.EscapeOutput
+		}
+		if ( $s['thread'] ) {
+			echo '<h3>Follow-up questions and answers</h3>';
+			foreach ( $s['thread'] as $t ) {
+				echo 'user' === $t['role'] ? '<p><strong>Student asked:</strong> ' . esc_html( $t['content'] ) . '</p>' : '<div class="wwbs-step"><p><strong>AI answered:</strong></p>' . self::plain( $t['content'] ) . '</div>';   // phpcs:ignore WordPress.Security.EscapeOutput
+			}
+		}
+	}
+
+	private static function tab_records() {
+		$view = isset( $_GET['study'] ) ? (int) $_GET['study'] : 0;   // phpcs:ignore WordPress.Security.NonceVerification
+		if ( $view ) {
+			self::record_study( $view );
+			return;
+		}
+		$s     = wwbs_settings();
+		$f     = self::filters();
+		$page  = max( 1, isset( $_GET['paged'] ) ? (int) $_GET['paged'] : 1 );   // phpcs:ignore WordPress.Security.NonceVerification
+		$per   = 50;
+		$total = WWBS_Activity::count( $f );
+		$rows  = WWBS_Activity::rows( $f, $per, ( $page - 1 ) * $per );
+		$query = array_filter( array_merge( array( 'tab' => 'records' ), $f ) );
+		echo '<h2>Student records</h2>';
+		echo '<p class="wwbs-lead">Everything each logged-in student does here is recorded with the date and time: chapters read, commentaries looked at and opened, searches, every study and AI search (in full, with the sources the AI was given and what the checks flagged), and every follow-up question and answer.</p>';
+		echo '<ul style="list-style:disc;margin-left:20px;max-width:760px"><li>Records are only ever added. Nothing here can be edited, and the plugin never deletes them.</li><li>If a student removes a study from their own list, it is hidden from them but kept here.</li><li>Updating the plugin keeps the records. Deleting the plugin keeps them too (they stay in the site’s database); they are part of your site’s backups.</li><li>Times are set by the server, shown in the site’s time zone (' . esc_html( wp_timezone_string() ) . ').</li></ul>';
+
+		echo '<form method="get" action="' . esc_url( admin_url( 'admin.php' ) ) . '" style="margin:16px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:end"><input type="hidden" name="page" value="' . esc_attr( self::PAGE ) . '"><input type="hidden" name="tab" value="records">';
+		echo '<label>Student<br><select name="user"><option value="">Everyone</option>';
+		foreach ( WWBS_Activity::people() as $id => $name ) {
+			echo '<option value="' . (int) $id . '" ' . selected( (int) $f['user'], (int) $id, false ) . '>' . esc_html( $name ) . '</option>';
+		}
+		echo '</select></label><label>Action<br><select name="kind"><option value="">Everything</option>';
+		foreach ( WWBS_Activity::KINDS as $k => $name ) {
+			echo '<option value="' . esc_attr( $k ) . '" ' . selected( $f['kind'], $k, false ) . '>' . esc_html( $name ) . '</option>';
+		}
+		echo '</select></label>';
+		if ( WWBS_Access::learndash() ) {
+			echo '<label>Course<br><select name="course"><option value="">Any</option>';
+			foreach ( get_posts( array( 'post_type' => 'sfwd-courses', 'numberposts' => 300, 'orderby' => 'title', 'order' => 'ASC', 'post_status' => 'any' ) ) as $c ) {
+				echo '<option value="' . (int) $c->ID . '" ' . selected( (int) $f['course'], (int) $c->ID, false ) . '>' . esc_html( $c->post_title ) . '</option>';
+			}
+			echo '</select></label>';
+		}
+		echo '<label>From<br><input type="date" name="from" value="' . esc_attr( $f['from'] ) . '"></label><label>To<br><input type="date" name="to" value="' . esc_attr( $f['to'] ) . '"></label>';
+		echo '<button type="submit" class="button">Show</button> <a class="button button-primary" href="' . esc_url( wp_nonce_url( add_query_arg( array_merge( array( 'action' => 'wwbs_export' ), array_filter( $f ) ), admin_url( 'admin-post.php' ) ), 'wwbs_export' ) ) . '">Download these as a spreadsheet (CSV)</a></form>';
+
+		echo '<p><strong>' . esc_html( number_format_i18n( $total ) ) . '</strong> record' . ( 1 === $total ? '' : 's' ) . ( array_filter( $f ) ? ' match' . ( 1 === $total ? 'es' : '' ) : ' in all' ) . '.</p>';
+		echo '<table class="widefat striped"><thead><tr><th style="width:70px">No.</th><th style="width:150px">When</th><th>Student</th><th>Action</th><th>Description</th><th>Details</th><th>Where</th></tr></thead><tbody>';
+		foreach ( $rows as $r ) {
+			$study = (int) $r['study_id'] ? ' <a href="' . esc_url( self::url( array( 'tab' => 'records', 'study' => (int) $r['study_id'] ) ) ) . '">View in full</a>' : '';
+			echo '<tr><td>' . (int) $r['id'] . '</td><td>' . esc_html( WWBS_Activity::when( $r['at'] ) ) . '</td><td><a href="' . esc_url( self::url( array( 'tab' => 'records', 'user' => (int) $r['user_id'] ) ) ) . '">' . esc_html( $r['user_name'] ? $r['user_name'] : $r['user_login'] ) . '</a></td><td>' . esc_html( WWBS_Activity::KINDS[ $r['kind'] ] ) . '</td><td>' . esc_html( $r['label'] ) . $study . '</td><td>' . esc_html( WWBS_Activity::describe( $r ) ) . '</td><td>' . esc_html( WWBS_Activity::where_label( $r ) ) . '</td></tr>';   // phpcs:ignore WordPress.Security.EscapeOutput
+		}
+		if ( ! $rows ) {
+			echo '<tr><td colspan="7">Nothing recorded' . ( array_filter( $f ) ? ' for that choice' : ' yet. Records begin from version 0.5.0; studies written before it are still in My studies for each student' ) . '.</td></tr>';
+		}
+		echo '</tbody></table>';
+		$pages = (int) ceil( $total / $per );
+		if ( $pages > 1 ) {
+			echo '<p class="tablenav-pages" style="margin:12px 0">';
+			if ( $page > 1 ) {
+				echo '<a class="button" href="' . esc_url( self::url( array_merge( $query, array( 'paged' => $page - 1 ) ) ) ) . '">← Newer</a> ';
+			}
+			echo ' Page ' . (int) $page . ' of ' . (int) $pages . ' ';
+			if ( $page < $pages ) {
+				echo '<a class="button" href="' . esc_url( self::url( array_merge( $query, array( 'paged' => $page + 1 ) ) ) ) . '">Older →</a>';
+			}
+			echo '</p>';
+		}
+
+		echo '<h3 style="margin-top:28px">Telling students</h3>';
+		self::form_open( 'records' );
+		echo '<p><label for="wwbs-notice">This line is shown to students under the Bible and studies, so they know a record is kept. Leave it empty to show nothing.</label></p><p><input type="text" id="wwbs-notice" name="record_notice" class="large-text" maxlength="300" value="' . esc_attr( $s['record_notice'] ) . '"></p>';
 		self::form_close();
 	}
 }

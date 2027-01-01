@@ -8,6 +8,8 @@
  *   {prefix}wwbs_terms      each pack's keyword index: a word and the passages it is most telling for
  *   uploads/wwbs-library/<pack>/text.bin   the passages' words, read only when needed
  *   option wwbs_packs       each pack's name and its sources (author, work, year, licence, credit, caveat)
+ * The students' tables are made here too: wwbs_studies (every study and AI search, in full), wwbs_usage (the daily
+ * allowance and cost) and wwbs_activity (the record of what each student did; see WWBS_Activity).
  *
  * A port of the app's src/study/library.js; the scoring is the same so studies choose the same sources.
  */
@@ -34,6 +36,7 @@ class WWBS_Library {
 		$t = self::table( 'terms' );
 		$s = self::table( 'studies' );
 		$u = self::table( 'usage' );
+		$a = self::table( 'activity' );
 		dbDelta( "CREATE TABLE $p (
 			pack varchar(32) NOT NULL,
 			idx int(11) NOT NULL,
@@ -88,8 +91,28 @@ class WWBS_Library {
 			flags longtext NOT NULL,
 			thread longtext NOT NULL,
 			error text NOT NULL,
+			progress longtext,
+			hidden datetime DEFAULT NULL,
+			post_id bigint(20) NOT NULL DEFAULT 0,
+			course_id bigint(20) NOT NULL DEFAULT 0,
 			PRIMARY KEY  (id),
 			KEY user_id (user_id,created)
+		) $c;" );
+		dbDelta( "CREATE TABLE $a (
+			id bigint(20) NOT NULL AUTO_INCREMENT,
+			user_id bigint(20) NOT NULL,
+			user_login varchar(60) NOT NULL DEFAULT '',
+			user_name varchar(250) NOT NULL DEFAULT '',
+			at datetime NOT NULL,
+			kind varchar(20) NOT NULL,
+			label varchar(255) NOT NULL DEFAULT '',
+			detail longtext,
+			study_id bigint(20) NOT NULL DEFAULT 0,
+			post_id bigint(20) NOT NULL DEFAULT 0,
+			course_id bigint(20) NOT NULL DEFAULT 0,
+			PRIMARY KEY  (id),
+			KEY user_at (user_id,at),
+			KEY at (at)
 		) $c;" );
 		dbDelta( "CREATE TABLE $u (
 			id bigint(20) NOT NULL AUTO_INCREMENT,
