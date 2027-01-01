@@ -19,11 +19,14 @@
   }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // The site's address for a request. (Without "pretty" permalinks the address already has a "?", so ours becomes "&".)
+  function url(path) { return C.rest + (C.rest.indexOf('?') >= 0 ? path.replace('?', '&') : path); }
+  function headers(json) { var hd = { 'X-WP-Nonce': C.nonce, 'X-WWBS-Post': String(C.post || 0) }; if (json) hd['Content-Type'] = 'application/json'; return hd; }
   function api(path, opts) {
     opts = opts || {};
-    return fetch(C.rest + path, {
+    return fetch(url(path), {
       method: opts.method || 'GET', credentials: 'same-origin',
-      headers: Object.assign({ 'X-WP-Nonce': C.nonce }, opts.body ? { 'Content-Type': 'application/json' } : {}),
+      headers: headers(!!opts.body),
       body: opts.body ? JSON.stringify(opts.body) : undefined
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) {
@@ -70,7 +73,7 @@
     v: (C.versions.some(function (x) { return x.id === remember('v'); }) && remember('v')) || (C.versions.some(function (x) { return x.id === C.version; }) ? C.version : 'web'),
     b: C.start[0], c: C.start[1], sel: C.start[2] ? [C.start[2], C.start[4] || C.start[2]] : null,
     tab: 'commentary', mode: remember('mode') || C.modes[0].id, length: remember('length') || 'standard',
-    study: null, answer: null, writing: false, left: C.left, narrow: undefined
+    study: null, answer: null, writing: false, writingTab: '', left: C.left, narrow: undefined
   };
   if (!C.modes.some(function (m) { return m.id === S.mode; })) S.mode = C.modes[0].id;
   if (!C.lengths.some(function (l) { return l.id === S.length; })) S.length = 'standard';
@@ -83,7 +86,7 @@
   // ---------- layout ----------
   var bookSel = h('select', { 'aria-label': 'Book', onchange: function () { go(+bookSel.value, 1); } }, C.books.map(function (b, i) { return h('option', { value: i, text: b.name }); }));
   var chapSel = h('select', { 'aria-label': 'Chapter', onchange: function () { go(S.b, +chapSel.value); } });
-  var verSel = h('select', { 'aria-label': 'Bible version', onchange: function () { S.v = verSel.value; remember('v', S.v); loadChapter(); } }, C.versions.map(function (v) { return h('option', { value: v.id, text: v.abbr || v.name, title: v.name }); }));
+  var verSel = h('select', { 'aria-label': 'Bible version', onchange: function () { S.v = verSel.value; remember('v', S.v); loadChapter(); saveState(); } }, C.versions.map(function (v) { return h('option', { value: v.id, text: v.abbr || v.name, title: v.name }); }));
   var goBox = h('input', { type: 'search', placeholder: 'Go to… e.g. Rom 8:28', 'aria-label': 'Go to a passage', class: 'wwbs-go' });
   var goForm = h('form', { class: 'wwbs-goform', onsubmit: function (e) {
     e.preventDefault();
@@ -155,7 +158,7 @@
   }
   function go(b, c, sel) {
     S.b = b; S.c = c; S.sel = sel || null;
-    loadChapter();
+    loadChapter(); saveState();
   }
   var fumsSession = Math.random().toString(16).slice(2, 18);
   function fums(token) {   // API.Bible's fair-use report for a passage shown, as their terms ask
@@ -209,7 +212,7 @@
     if (!S.sel || S.sel[0] !== S.sel[1]) S.sel = [v, v];            // start a new choice
     else if (v === S.sel[0]) S.sel = null;                           // tap the same verse again: clear
     else S.sel = [Math.min(v, S.sel[0]), Math.max(v, S.sel[0])];     // second tap: the range between
-    paintSel(); drawSel();
+    paintSel(); drawSel(); saveState();
     if (S.tab === 'commentary' || (S.tab === 'study' && !S.writing && !S.study)) drawPanel();
   });
   function paintSel() {
@@ -236,7 +239,9 @@
   // ---------- the panel ----------
   function drawPanel() {
     clear(panel);
+    saveState();
     if (S.tab === 'bible') return;
+    if (S.writing && S.tab === S.writingTab && liveBox) { panel.appendChild(liveBox); return; }
     if (S.tab === 'commentary') commentaryTab();
     else if (S.tab === 'study') studyTab();
     else if (S.tab === 'ask') askTab();
@@ -301,7 +306,7 @@
     function onVerses() {
       seq = ++commentSeq; clear(list).appendChild(h('p', { class: 'wwbs-empty', text: 'Looking in the library…' }));
       var r = ref();
-      api('/commentary?' + qs({ b: r[0], c: r[1], v1: r[2], v2: r[4] })).then(function (res) {
+      api('/commentary?' + qs({ b: r[0], c: r[1], v1: r[2], v2: r[4], seen: 1 })).then(function (res) {
         if (seq !== commentSeq) return;
         clear(list).appendChild(h('h3', { text: 'On ' + res.label }));
         if (!res.items.length) list.appendChild(h('p', { class: 'wwbs-empty', text: S.sel ? 'No commentary in the library is tagged to these verses. Try the whole chapter, or search.' : 'No commentary in the library is tagged to this chapter. Try searching.' }));
@@ -323,47 +328,19 @@
     if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI isn’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Connect OpenRouter in the WellWrite panel of the dashboard.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
     var none = S.left && S.left.studies === 0;
     var q = h('textarea', { id: 'wwbs-askq', rows: '3', maxlength: '600', placeholder: 'e.g. What does it mean to abide in Christ?  ·  forgiveness  ·  Why did Jesus teach in parables?' });
-    var hintEl = h('span', { class: 'wwbs-hint', role: 'status', text: none ? 'You’ve used today’s studies and searches. You can ask more tomorrow.' : leftText() });
+    var hintEl = h('span', { class: 'wwbs-hint', role: 'status', text: S.writing ? 'Something is still being written. You can search when it has finished.' : none ? 'You’ve used today’s studies and searches. You can ask more tomorrow.' : leftText() });
     panel.appendChild(h('form', { class: 'wwbs-start', onsubmit: function (e) {
       e.preventDefault();
       if (q.value.trim().length < 3) { hintEl.textContent = 'Type a question or a topic first.'; q.focus(); return; }
-      answer(q.value.trim());
+      run('ask', q.value.trim(), '/answer', { question: q.value.trim() });
     } }, [
       h('h3', { text: 'AI search' }),
       h('p', { class: 'wwbs-about', text: 'Ask a question or name a topic. The AI finds what the commentaries in this library say about it and answers from those alone, with its sources listed so you can check them. If the library has nothing on it, you’ll be told so.' }),
       h('label', { for: 'wwbs-askq', text: 'Your question or topic' }), q,
-      h('div', { class: 'wwbs-actions' }, [h('button', { type: 'submit', class: 'wwbs-primary', disabled: none, text: 'Search with AI' }), hintEl]),
+      h('div', { class: 'wwbs-actions' }, [h('button', { type: 'submit', class: 'wwbs-primary', disabled: none || S.writing, text: 'Search with AI' }), hintEl]),
       h('p', { class: 'wwbs-about', text: 'To study a particular passage instead, choose its verses in the Bible and press Study. To look through the commentaries yourself, use the search box under Commentaries.' })
     ]));
   }
-  function answer(question) {
-    if (S.writing) return;
-    S.writing = true;
-    clear(panel);
-    var phase = h('p', { class: 'wwbs-phase', role: 'status', text: 'Starting…' });
-    var live = h('div', { class: 'wwbs-study wwbs-live' });
-    panel.appendChild(h('h3', { text: 'AI search' })); panel.appendChild(h('p', { class: 'wwbs-q', text: question }));
-    panel.appendChild(phase); panel.appendChild(live);
-    var text = '', id = 0, timer = null;
-    var setPhase = function (t) { phase.textContent = t; };
-    stream('/answer', { question: question }, {
-      start: function (j) { id = j.id; },
-      phase: setPhase,
-      delta: function (piece) { text += piece; if (!timer) timer = setTimeout(function () { timer = null; live.innerHTML = markdown(text); }, 250); }
-    }).catch(function (e) {
-      if (e.dropped && id) return waitFor(id, setPhase);
-      throw e;
-    }).then(function (r) {
-      S.writing = false; S.answer = r.study; if (r.left) S.left = r.left;
-      S.tab = 'ask'; drawTabs(); drawPanel();
-    }).catch(function (e) {
-      S.writing = false;
-      clear(panel);
-      panel.appendChild(h('p', { class: 'wwbs-error', role: 'alert', text: e.message }));
-      panel.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Back', onclick: drawPanel }));
-    });
-  }
-
   function studyTab() {
     if (S.study) { showStudy(S.study); return; }
     if (!C.hasPacks) { panel.appendChild(setupNote()); return; }
@@ -379,8 +356,8 @@
       h('label', { for: 'wwbs-mode', text: 'Kind of study' }), modeSel, about,
       h('label', { for: 'wwbs-len', text: 'Length' }), lenSel,
       h('div', { class: 'wwbs-actions' }, [
-        h('button', { type: 'button', class: 'wwbs-primary', disabled: none, text: 'Write the study', onclick: write }),
-        h('span', { class: 'wwbs-hint', text: none ? 'You’ve written today’s studies. You can write more tomorrow.' : leftText() })
+        h('button', { type: 'button', class: 'wwbs-primary', disabled: none || S.writing, text: 'Write the study', onclick: function () { run('study', label(), '/study', { ref: ref(), mode: S.mode, length: S.length }); } }),
+        h('span', { class: 'wwbs-hint', text: S.writing ? 'Something is still being written. You can start another when it has finished.' : none ? 'You’ve written today’s studies. You can write more tomorrow.' : leftText() })
       ])
     ]));
   }
@@ -388,7 +365,7 @@
 
   /** A streamed request: calls on.phase/delta/start as they arrive, resolves with the 'done' data. */
   function stream(path, body, on) {
-    return fetch(C.rest + path, { method: 'POST', credentials: 'same-origin', headers: { 'X-WP-Nonce': C.nonce, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+    return fetch(url(path), { method: 'POST', credentials: 'same-origin', headers: headers(true), body: JSON.stringify(body) }).then(function (res) {
       var type = res.headers.get('content-type') || '';
       if (type.indexOf('text/event-stream') < 0) {
         return res.json().catch(function () { return null; }).then(function (j) { throw new Error((j && j.message) || 'Something went wrong. Please try again.'); });
@@ -419,45 +396,98 @@
       return pump();
     });
   }
-  /** The connection dropped mid-study: the site carries on writing, so ask for it until it's there. */
-  function waitFor(id, phase, tries) {
-    tries = tries || 0;
-    return new Promise(function (resolve) { setTimeout(resolve, 4000); }).then(function () { return api('/study/' + id); }).then(function (s) {
-      if (s.status === 'done') return { study: s };
-      if (s.status === 'error') throw new Error(s.error || 'The study didn’t finish. Please try again.');
-      if (tries > 70) throw new Error('The study is taking too long. Look in My studies in a few minutes.');
-      phase('Still writing…');
-      return waitFor(id, phase, tries + 1);
-    });
-  }
+  // ---------- while the AI works: what it is doing, what it is reading, how long it has been ----------
+  var liveBox = null;
+  function clock(sec) { return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
 
-  function write() {
+  /**
+   * Write a study or answer an AI search, showing each step as it happens. kind: 'study' | 'ask'.
+   * resume: { id, began } when picking up one that was started before the page was left (then nothing new is asked
+   * for: the site is already writing it, and the page follows along).
+   */
+  function run(kind, title, path, body, resume) {
     if (S.writing) return;
-    S.writing = true;
-    clear(panel);
-    var phase = h('p', { class: 'wwbs-phase', role: 'status', text: 'Starting…' });
+    S.writing = true; S.writingTab = kind;
+    var began = resume && resume.began ? resume.began * 1000 : Date.now();
+    var steps = h('ol', { class: 'wwbs-live-steps', 'aria-live': 'polite' });
+    var timer = h('p', { class: 'wwbs-timer' });
+    var reading = h('details', { class: 'wwbs-reading', hidden: true });
     var live = h('div', { class: 'wwbs-study wwbs-live' });
-    panel.appendChild(h('h3', { text: 'Study: ' + label() }));
-    panel.appendChild(phase); panel.appendChild(live);
-    var text = '', id = 0, timer = null;
-    function paint() { timer = null; live.innerHTML = markdown(text); }
-    var setPhase = function (t) { phase.textContent = t; };
-    stream('/study', { ref: ref(), mode: S.mode, length: S.length }, {
+    liveBox = h('div', { class: 'wwbs-working' }, [
+      h('h3', { text: kind === 'ask' ? 'AI search' : 'Study: ' + title }),
+      kind === 'ask' ? h('p', { class: 'wwbs-q', text: title }) : null,
+      steps, timer, reading, live
+    ]);
+    var shown = 0, text = '', id = resume ? resume.id : 0, paintTimer = null, over = false;
+    function addStep(t) {
+      if (steps.lastChild) steps.lastChild.className = 'done';
+      steps.appendChild(h('li', { class: 'now', text: t }));
+    }
+    // "shown" counts the steps the site has reported, so that following along adds only the ones not yet on screen.
+    function setSteps(list) { for (var i = shown; i < (list || []).length; i++) { addStep(list[i]); shown++; } }
+    function setSources(list) {
+      if (!list || !list.length || reading.firstChild) return;
+      reading.hidden = false;
+      reading.appendChild(h('summary', { text: 'What it is reading (' + list.length + ' extract' + (list.length === 1 ? '' : 's') + ' from the library)' }));
+      reading.appendChild(h('ul', null, list.map(function (x) {
+        return h('li', null, [h('strong', { text: x.author === 'Tyndale House Publishers' ? x.work : x.author + ', ' + x.work }), x.section ? ': ' + x.section : '']);
+      })));
+    }
+    function setText(t) { if (t && t.length > text.length) { text = t; live.innerHTML = markdown(text); } }
+    function tick() {
+      if (over) return;
+      var sec = Math.max(0, Math.round((Date.now() - began) / 1000));
+      timer.textContent = 'Working for ' + clock(sec) + '. ' + (kind === 'ask' ? 'An answer usually takes about a minute.' : 'A study usually takes one to three minutes.') + ' You can leave this page: it carries on, and will be here when you come back.';
+      setTimeout(tick, 1000);
+    }
+    /** Follow along by asking the site how it is going (after a dropped connection, or on coming back to the page). */
+    function follow(tries) {
+      return new Promise(function (resolve) { setTimeout(resolve, tries ? 3000 : 200); }).then(function () { return api('/study/' + id); }).then(function (st) {
+        if (st.status === 'done') return { study: st };
+        if (st.status === 'error') throw new Error(st.error || 'It didn’t finish. Please try again.');
+        if (st.progress) { setSteps(st.progress.phases); setSources(st.progress.sources); }
+        setText(st.md);
+        if (tries > 200) throw new Error('This is taking too long. Look in My studies in a few minutes.');
+        return follow((tries || 0) + 1);
+      });
+    }
+    if (resume) liveBox.insertBefore(h('p', { class: 'wwbs-about', text: 'This was started before you left the page. It carried on, and is shown here as it goes.' }), steps);
+    tick();
+    S.tab = kind; drawTabs(); drawPanel();
+    var going = resume ? follow(0) : stream(path, body, {
       start: function (j) { id = j.id; },
-      phase: setPhase,
-      delta: function (piece) { text += piece; if (!timer) timer = setTimeout(paint, 250); }
+      phase: function (t) { addStep(t); shown++; },
+      sources: setSources,
+      delta: function (piece) { text += piece; if (!paintTimer) paintTimer = setTimeout(function () { paintTimer = null; live.innerHTML = markdown(text); }, 250); }
     }).catch(function (e) {
-      if (e.dropped && id) return waitFor(id, setPhase);
+      if (e.dropped && id) { addStep('The connection dropped; still working, and following along'); return follow(0); }
       throw e;
-    }).then(function (r) {
-      S.writing = false; S.study = r.study; if (r.left) S.left = r.left;
-      S.tab = 'study'; drawTabs(); drawPanel();
+    });
+    going.then(function (r) {
+      over = true; S.writing = false; liveBox = null;
+      if (kind === 'ask') S.answer = r.study; else S.study = r.study;
+      if (r.left) S.left = r.left;
+      if (S.tab === kind) drawPanel(); else note((kind === 'ask' ? 'Your AI search is ready: open the AI search tab.' : 'Your study is ready: open the Study tab.'));
+      if (!r.left) api('/studies').then(function (x) { S.left = x.left; }).catch(function () {});
+      saveState();
     }).catch(function (e) {
-      S.writing = false;
+      over = true; S.writing = false; liveBox = null;
+      if (S.tab !== kind) { note(e.message); return; }
       clear(panel);
       panel.appendChild(h('p', { class: 'wwbs-error', role: 'alert', text: e.message }));
       panel.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Back', onclick: drawPanel }));
     });
+  }
+
+  // ---------- where the student was: kept with their account, so the page opens there next time ----------
+  var stateTimer = null, lastState = '';
+  function saveState() {
+    if (!S.ready) return;
+    var st = { ref: ref(), v: S.v, tab: S.tab, study: S.study ? S.study.id : 0, answer: S.answer ? S.answer.id : 0 }, now = JSON.stringify(st);
+    if (now === lastState) return;
+    lastState = now;
+    clearTimeout(stateTimer);
+    stateTimer = setTimeout(function () { api('/state', { method: 'POST', body: st }).catch(function () {}); }, 1500);
   }
 
   var FLAG = { quote: 'Quotation marks were removed from wording that couldn’t be found in the sources: ', word: 'Not found in the sources: ', label: '', cut: '', uncited: '', questions: '' };
@@ -566,7 +596,7 @@
       r.items.forEach(function (it) {
         var li = h('li', null, [
           h('button', { type: 'button', class: 'wwbs-open', onclick: function () {
-            api('/study/' + it.id).then(function (s) { if (s.mode === 'search') { S.answer = s; show('ask'); } else { S.study = s; show('study'); } }).catch(function (e) { note(e.message); });
+            api('/study/' + it.id + '?reopen=1').then(function (s) { if (s.mode === 'search') { S.answer = s; show('ask'); } else { S.study = s; show('study'); } }).catch(function (e) { note(e.message); });
           } }, [h('strong', { text: it.title || it.label }), h('span', { text: it.label + ' · ' + it.modeLabel + ' · ' + when(it.at) })]),
           h('button', { type: 'button', class: 'wwbs-link', 'aria-label': 'Delete ' + (it.title || it.label), text: 'Delete', onclick: function () {
             if (!window.confirm('Delete this study? This can’t be undone.')) return;
@@ -579,10 +609,31 @@
     }).catch(function (e) { clear(panel).appendChild(h('p', { class: 'wwbs-error', text: e.message })); });
   }
 
+  // Back where this student was last time (unless the page itself names a passage).
+  var was = C.state;
+  if (was && was.ref && !C.fixed && C.books[was.ref[0]]) {
+    S.b = was.ref[0]; S.c = was.ref[1]; S.sel = was.ref[2] ? [was.ref[2], was.ref[1] === was.ref[3] ? was.ref[4] : was.ref[2]] : null;
+  }
+  if (was && !remember('v') && C.versions.some(function (x) { return x.id === was.v; })) { S.v = was.v; verSel.value = S.v; }
   backdrop();
   layout();
+  if (was && was.tab && (was.tab !== 'bible' || S.narrow)) S.tab = was.tab;
   S.ready = true;
   drawTabs();
   loadChapter();
+  if (C.notice) root.appendChild(h('p', { class: 'wwbs-recorded', text: C.notice }));
+  if (was && (was.study || was.answer) && !C.writing) {
+    [['study', was.study], ['answer', was.answer]].forEach(function (pair) {
+      if (!pair[1]) return;
+      api('/study/' + pair[1]).then(function (st) { if (st.status !== 'done') return; S[pair[0]] = st; if (S.tab === (pair[0] === 'answer' ? 'ask' : 'study') && !S.writing) drawPanel(); }).catch(function () {});
+    });
+  }
+  // Something was still being written when the page was left: follow it to the end.
+  if (C.writing) {
+    api('/study/' + C.writing.id).then(function (st) {
+      if (st.status === 'writing') run(st.mode === 'search' ? 'ask' : 'study', st.label, '', null, { id: st.id, began: st.began });
+      else if (st.status === 'done') { if (st.mode === 'search') { S.answer = st; show('ask'); } else { S.study = st; show('study'); } }
+    }).catch(function () {});
+  }
   if (window.ResizeObserver) new ResizeObserver(layout).observe(root); else window.addEventListener('resize', layout);
 })();

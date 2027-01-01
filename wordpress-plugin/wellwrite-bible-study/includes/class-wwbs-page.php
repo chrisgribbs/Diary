@@ -29,6 +29,11 @@ class WWBS_Page {
 		}
 		self::$shown = true;
 		$uid         = get_current_user_id();
+		$post_id     = (int) get_the_ID();
+		$state       = get_user_meta( $uid, 'wwbs_state', true );
+		$settings    = wwbs_settings();
+		WWBS_Activity::set_place( $post_id );
+		WWBS_Activity::log( 'session', 'Opened WellWrite', array(), 0, 30 * MINUTE_IN_SECONDS );
 		$start       = '' !== $atts['passage'] ? WWBS_Refs::parse( $atts['passage'] ) : null;
 		$modes       = array();
 		foreach ( WWBS_Prompts::modes() as $id => $m ) {
@@ -56,6 +61,11 @@ class WWBS_Page {
 					'hasPacks' => WWBS_Library::has_packs(),
 					'ai'       => WWBS_OpenRouter::has_key(),
 					'left'     => WWBS_Access::left( $uid ),
+					'post'     => $post_id,
+					'fixed'    => (bool) $start,                               // the page names its passage, so don't return to another
+					'state'    => is_array( $state ) ? $state : null,         // where this student was last time
+					'writing'  => WWBS_Studies::writing( $uid ),              // a study still being written from before
+					'notice'   => (string) $settings['record_notice'],
 					'admin'    => current_user_can( 'manage_options' ) ? WWBS_Admin::url() : '',
 				)
 			) . ';',

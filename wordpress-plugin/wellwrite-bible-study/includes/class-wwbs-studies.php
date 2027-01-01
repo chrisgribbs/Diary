@@ -23,10 +23,63 @@ class WWBS_Studies {
 		return is_array( $j ) ? $j : $default;
 	}
 
-	/** A saved study as the page shows it, or null if it isn't this person's. */
+	/** A study as an administrator sees it in the record: anyone's, and whether or not the student has hidden it. */
+	public static function for_record( $id ) {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' WHERE id = %d', $id ), ARRAY_A );
+		if ( ! $row ) {
+			return null;
+		}
+		$s = self::shape( $row );
+		return array_merge( $s, array( 'user_id' => (int) $row['user_id'], 'model' => $row['model'], 'cost' => (float) $row['cost'], 'hidden' => $row['hidden'], 'post_id' => (int) $row['post_id'], 'course_id' => (int) $row['course_id'], 'created' => $row['created'] ) );
+	}
+
+	/** The study this person has being written right now (begun in the last fifteen minutes), or null: { id, label, mode }. */
+	public static function writing( $user_id ) {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, label, mode, created FROM ' . self::table() . " WHERE user_id = %d AND status = 'writing' ORDER BY id DESC LIMIT 1", $user_id ), ARRAY_A );
+		if ( ! $row || strtotime( $row['created'] . ' UTC' ) < time() - 15 * MINUTE_IN_SECONDS ) {
+			return null;
+		}
+		return array( 'id' => (int) $row['id'], 'label' => $row['label'], 'mode' => $row['mode'] );
+	}
+
+	/**
+	 * Telling the student what is happening, and keeping it with the study so it can be shown again if they leave the
+	 * page and come back. Returns a function: $tell( 'what is happening now', $sources or null ).
+	 */
+	private static function teller( $id, $emit, $already = array() ) {
+		$state = array( 'phases' => $already, 'sources' => array() );
+		return function ( $phase, $sources = null ) use ( &$state, $id, $emit ) {
+			global $wpdb;
+			if ( is_array( $sources ) ) {
+				$state['sources'] = array();
+				foreach ( $sources as $x ) {
+					$state['sources'][] = array( 'author' => $x['author'], 'work' => $x['work'], 'section' => $x['section'], 'why' => isset( $x['why'] ) ? $x['why'] : '' );
+				}
+				$emit( 'sources', $state['sources'] );
+			}
+			if ( '' !== (string) $phase ) {
+				$state['phases'][] = $phase;
+				$emit( 'phase', $phase );
+			}
+			$wpdb->update( self::table(), array( 'progress' => wp_json_encode( $state ) ), array( 'id' => $id ) );
+		};
+	}
+
+	/** The works a list of sources comes from, for the record: "Alexander Maclaren, Expositions of Holy Scripture". */
+	private static function work_names( $sources ) {
+		$out = array();
+		foreach ( $sources as $x ) {
+			$out[] = 'Tyndale House Publishers' === $x['author'] ? $x['work'] : $x['author'] . ', ' . $x['work'];
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/** A saved study as the page shows it, or null if it isn't this person's (or they have removed it from their list). */
 	public static function get( $id, $user_id ) {
 		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' WHERE id = %d AND user_id = %d', $id, $user_id ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' WHERE id = %d AND user_id = %d AND hidden IS NULL', $id, $user_id ), ARRAY_A );
 		if ( ! $row ) {
 			return null;
 		}
@@ -68,6 +121,8 @@ class WWBS_Studies {
 			'sources'     => self::json( $row['sources'] ),
 			'flags'       => self::json( $row['flags'] ),
 			'thread'      => self::json( $row['thread'] ),
+			'progress'    => 'writing' === $row['status'] ? self::json( isset( $row['progress'] ) ? $row['progress'] : '', array( 'phases' => array(), 'sources' => array() ) ) : null,
+			'began'       => strtotime( $row['created'] . ' UTC' ),
 			'barclay'     => count( $ref ) >= 2 ? WWBS_Refs::barclay_link( $ref ) : null,
 		);
 	}
@@ -75,7 +130,7 @@ class WWBS_Studies {
 	/** This person's studies, newest first, without their text. */
 	public static function history( $user_id ) {
 		global $wpdb;
-		$rows  = $wpdb->get_results( $wpdb->prepare( 'SELECT id, created, label, mode, title FROM ' . self::table() . " WHERE user_id = %d AND status = 'done' ORDER BY id DESC LIMIT 200", $user_id ), ARRAY_A );
+		$rows  = $wpdb->get_results( $wpdb->prepare( 'SELECT id, created, label, mode, title FROM ' . self::table() . " WHERE user_id = %d AND status = 'done' AND hidden IS NULL ORDER BY id DESC LIMIT 200", $user_id ), ARRAY_A );
 		$modes = WWBS_Prompts::modes();
 		$out   = array();
 		foreach ( (array) $rows as $r ) {
@@ -84,9 +139,19 @@ class WWBS_Studies {
 		return $out;
 	}
 
+	/**
+	 * A student removing a study from their list. It is hidden from them, not erased: the study and the record of it
+	 * stay for the training provider.
+	 */
 	public static function forget( $id, $user_id ) {
 		global $wpdb;
-		return (bool) $wpdb->delete( self::table(), array( 'id' => (int) $id, 'user_id' => (int) $user_id ) );
+		$h = self::get( $id, $user_id );
+		if ( ! $h ) {
+			return false;
+		}
+		$wpdb->update( self::table(), array( 'hidden' => self::now() ), array( 'id' => (int) $id, 'user_id' => (int) $user_id ) );
+		WWBS_Activity::log( 'removed', ( $h['title'] ? $h['title'] . ' · ' : '' ) . $h['label'], array( 'kind' => $h['modeLabel'] ), $id );
+		return true;
 	}
 
 	private static function source_list( $sources ) {
@@ -132,28 +197,34 @@ class WWBS_Studies {
 		if ( is_wp_error( $spend ) ) {
 			return $emit( 'error', array( 'message' => $spend->get_error_message() ) );
 		}
+		$place = WWBS_Activity::place();
 		$wpdb->insert(
 			self::table(),
-			array( 'user_id' => $user_id, 'created' => self::now(), 'status' => 'writing', 'ref' => wp_json_encode( $p['ref'] ), 'label' => $p['label'], 'mode' => $mode, 'length' => $length, 'topic' => '', 'title' => '', 'model' => '', 'md' => '', 'passage' => $p['passageText'], 'sources' => '[]', 'flags' => '[]', 'thread' => '[]', 'error' => '' )
+			array( 'user_id' => $user_id, 'created' => self::now(), 'status' => 'writing', 'ref' => wp_json_encode( $p['ref'] ), 'label' => $p['label'], 'mode' => $mode, 'length' => $length, 'topic' => '', 'title' => '', 'model' => '', 'md' => '', 'passage' => $p['passageText'], 'sources' => '[]', 'flags' => '[]', 'thread' => '[]', 'error' => '', 'progress' => '', 'post_id' => $place['post_id'], 'course_id' => $place['course_id'] )
 		);
 		$id = (int) $wpdb->insert_id;
 		$emit( 'start', array( 'id' => $id ) );
-		$fail = function ( $message ) use ( $wpdb, $id, $spend, $emit ) {
+		$tell = self::teller( $id, $emit );
+		$what = $modes[ $mode ]['label'] . ' on ' . $p['label'];
+		$fail = function ( $message ) use ( $wpdb, $id, $spend, $emit, $what, $mode, $modes ) {
 			$wpdb->update( self::table(), array( 'status' => 'error', 'error' => $message ), array( 'id' => $id ) );
+			WWBS_Activity::log( 'failed', $what, array( 'kind' => $modes[ $mode ]['label'], 'error' => $message ), $id );
 			WWBS_Access::refund( $spend );
 			$emit( 'error', array( 'message' => $message ) );
 		};
 
-		$emit( 'phase', "Looking through the library for what the commentaries say on {$p['label']}…" );
+		$tell( "Searching the library for what the commentaries say on {$p['label']}" );
 		$sources = WWBS_Retrieve::sources( array( 'ref' => $p['ref'], 'passageText' => $p['passageText'], 'mode' => $mode, 'length' => $length ) );
-		$emit(
-			'phase',
+		$tell(
 			$sources
-				? 'Reading ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . self::works_in( $sources ) . ', and thinking the study through…'
-				: "No commentary in the library covers {$p['label']}, so the study keeps to the text. Thinking it through…"
+				? 'Found ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . count( self::work_names( $sources ) ) . ' work' . ( 1 === count( self::work_names( $sources ) ) ? '' : 's' ) . ' (listed below)'
+				: "No commentary in the library covers {$p['label']}, so the study will keep to the Bible text",
+			$sources
 		);
+		$tell( 'The AI is reading ' . ( $sources ? 'them' : 'the passage' ) . ' and thinking the study through (the longest step)' );
 		$written = '';
 		$phase   = '';
+		$saved   = time();
 		$res     = WWBS_OpenRouter::chat(
 			array(
 				'messages'    => WWBS_Prompts::study_messages( array( 'ref' => $p['label'], 'passageText' => $p['passageText'], 'translation' => $p['translation'], 'mode' => $mode, 'length' => $length ), $sources ),
@@ -161,16 +232,20 @@ class WWBS_Studies {
 				'temperature' => 0.5,
 				'reasoning'   => WWBS_Prompts::THINKING,
 				'onBeat'      => function () use ( $emit ) { $emit( 'beat', null ); },
-				'onDelta'     => function ( $piece ) use ( $emit, &$written, &$phase ) {
+				'onDelta'     => function ( $piece ) use ( $emit, $tell, $wpdb, $id, &$written, &$phase, &$saved ) {
 					$written .= $piece;
 					if ( preg_match_all( '/^##\s+(.+)\n/m', $written, $h ) ) {   // the part being written now
-						$now = 'Writing “' . trim( end( $h[1] ) ) . '”…';
+						$now = 'Writing “' . trim( end( $h[1] ) ) . '”';
 						if ( $now !== $phase ) {
 							$phase = $now;
-							$emit( 'phase', $now );
+							$tell( $now );
 						}
 					}
 					$emit( 'delta', $piece );
+					if ( time() - $saved >= 4 ) {   // keep what is written so far, so it shows if the student comes back to the page
+						$saved = time();
+						$wpdb->update( self::table(), array( 'md' => $written ), array( 'id' => $id ) );
+					}
 				},
 			)
 		);
@@ -180,7 +255,7 @@ class WWBS_Studies {
 		if ( '' === trim( $res['text'] ) ) {
 			return $fail( 'The AI returned nothing. Please try again.' );
 		}
-		$emit( 'phase', 'Checking quotations, and Greek and Hebrew words, against the sources…' );
+		$tell( 'Checking every quotation, and Greek and Hebrew word, against the sources' );
 		$v     = WWBS_Verify::check( $res['text'], $sources, $p['passageText'] );
 		$md    = $v['md'];
 		$flags = $v['flags'];
@@ -189,7 +264,7 @@ class WWBS_Studies {
 			$flags[] = array( 'kind' => 'cut', 'text' => 'The AI stopped before it finished, so the end is missing. Try again, or choose a shorter length.' );
 		}
 		if ( $v['questionProblems'] ) {   // once, ask for questions that keep the rules
-			$emit( 'phase', 'Rewording the reflection questions so they stay open…' );
+			$tell( 'Rewording the reflection questions so they stay open' );
 			$fix = WWBS_OpenRouter::chat( array( 'messages' => WWBS_Prompts::question_fix_messages( $p['label'], $p['passageText'], WWBS_Verify::questions_of( $md ), $v['questionProblems'] ), 'maxTokens' => 1500, 'temperature' => 0.5 ) );
 			if ( ! is_wp_error( $fix ) ) {
 				$cost  += $fix['usage']['cost'];
@@ -212,6 +287,7 @@ class WWBS_Studies {
 			array( 'id' => $id )
 		);
 		WWBS_Access::settle( $spend, $cost );
+		WWBS_Activity::log( 'study', $what, array( 'kind' => $modes[ $mode ]['label'], 'length' => $length, 'works' => self::work_names( $sources ), 'extracts' => count( $sources ), 'flags' => count( $flags ), 'model' => (string) $res['model'], 'title' => $title ), $id );
 		$emit( 'done', array( 'study' => self::get( $id, $user_id ), 'left' => WWBS_Access::left( $user_id ) ) );
 	}
 
@@ -229,11 +305,17 @@ class WWBS_Studies {
 		if ( ! WWBS_OpenRouter::has_key() ) {
 			return $emit( 'error', array( 'message' => 'AI isn’t set up on this site yet. Please tell the site’s administrator.' ) );
 		}
-		$emit( 'phase', 'Working out where in the Bible to look…' );
-		$where   = self::where( $question );
-		$emit( 'phase', $where['refs'] ? 'Searching the library on ' . implode( ', ', array_map( array( 'WWBS_Refs', 'label' ), $where['refs'] ) ) . '…' : 'Searching the library…' );
+		$said   = array( 'Working out where in the Bible to look' );
+		$emit( 'phase', $said[0] );
+		$where  = self::where( $question );
+		$looked = array_map( array( 'WWBS_Refs', 'label' ), $where['refs'] );
+		$said[] = $looked
+			? 'Searching the library for commentary on ' . implode( ', ', $looked ) . ( $where['words'] ? ', and for the words “' . implode( '”, “', $where['words'] ) . '”' : '' )
+			: 'Searching the library for the words of your question';
+		$emit( 'phase', $said[1] );
 		$sources = WWBS_Retrieve::for_question( $question, 24000, $where['refs'], $where['words'] );
 		if ( ! $sources ) {
+			WWBS_Activity::log( 'ai_search', $question, array( 'found' => 0, 'looked' => $looked, 'error' => 'Nothing in the library matched, so the AI was not asked.' ) );
 			return $emit( 'error', array( 'message' => 'Nothing in the library matches that, so there is nothing for the AI to answer from. Try other words, or choose a Bible passage and study that.' ) );
 		}
 		$spend = WWBS_Access::spend( $user_id, 'study' );
@@ -241,13 +323,19 @@ class WWBS_Studies {
 			return $emit( 'error', array( 'message' => $spend->get_error_message() ) );
 		}
 		$label = mb_strlen( $question ) > 110 ? mb_substr( $question, 0, 107 ) . '…' : $question;
+		$place = WWBS_Activity::place();
 		$wpdb->insert(
 			self::table(),
-			array( 'user_id' => $user_id, 'created' => self::now(), 'status' => 'writing', 'ref' => '[]', 'label' => $label, 'mode' => 'search', 'length' => '', 'topic' => mb_substr( $question, 0, 300 ), 'title' => '', 'model' => '', 'md' => '', 'passage' => wp_json_encode( $where['refs'] ), 'sources' => '[]', 'flags' => '[]', 'thread' => '[]', 'error' => '' )
+			array( 'user_id' => $user_id, 'created' => self::now(), 'status' => 'writing', 'ref' => '[]', 'label' => $label, 'mode' => 'search', 'length' => '', 'topic' => mb_substr( $question, 0, 300 ), 'title' => '', 'model' => '', 'md' => '', 'passage' => wp_json_encode( $where['refs'] ), 'sources' => '[]', 'flags' => '[]', 'thread' => '[]', 'error' => '', 'progress' => '', 'post_id' => $place['post_id'], 'course_id' => $place['course_id'] )
 		);
 		$id = (int) $wpdb->insert_id;
 		$emit( 'start', array( 'id' => $id ) );
-		$emit( 'phase', 'Reading ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . self::works_in( $sources ) . ', and thinking it through…' );
+		$tell = self::teller( $id, $emit, $said );
+		$tell( 'Found ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . count( self::work_names( $sources ) ) . ' work' . ( 1 === count( self::work_names( $sources ) ) ? '' : 's' ) . ' (listed below)', $sources );
+		$tell( 'The AI is reading them and thinking your question through (the longest step)' );
+		$written = '';
+		$saved   = time();
+		$begun   = false;
 		$res = WWBS_OpenRouter::chat(
 			array(
 				'messages'    => WWBS_Prompts::search_messages( $question, $sources ),
@@ -255,16 +343,28 @@ class WWBS_Studies {
 				'temperature' => 0.4,
 				'reasoning'   => WWBS_Prompts::THINKING,
 				'onBeat'      => function () use ( $emit ) { $emit( 'beat', null ); },
-				'onDelta'     => function ( $piece ) use ( $emit ) { $emit( 'delta', $piece ); },
+				'onDelta'     => function ( $piece ) use ( $emit, $tell, $wpdb, $id, &$written, &$saved, &$begun ) {
+					$written .= $piece;
+					if ( ! $begun ) {
+						$begun = true;
+						$tell( 'Writing the answer' );
+					}
+					$emit( 'delta', $piece );
+					if ( time() - $saved >= 4 ) {
+						$saved = time();
+						$wpdb->update( self::table(), array( 'md' => $written ), array( 'id' => $id ) );
+					}
+				},
 			)
 		);
 		if ( is_wp_error( $res ) || '' === trim( $res['text'] ) ) {
 			$message = is_wp_error( $res ) ? $res->get_error_message() : 'The AI returned nothing. Please try again.';
 			$wpdb->update( self::table(), array( 'status' => 'error', 'error' => $message ), array( 'id' => $id ) );
+			WWBS_Activity::log( 'failed', $question, array( 'kind' => 'AI search', 'error' => $message ), $id );
 			WWBS_Access::refund( $spend );
 			return $emit( 'error', array( 'message' => $message ) );
 		}
-		$emit( 'phase', 'Checking quotations against the sources…' );
+		$tell( 'Checking every quotation against the sources' );
 		$v     = WWBS_Verify::check( $res['text'], $sources, '', false );
 		$flags = $v['flags'];
 		if ( $res['cut'] ) {
@@ -277,6 +377,7 @@ class WWBS_Studies {
 			array( 'id' => $id )
 		);
 		WWBS_Access::settle( $spend, $res['usage']['cost'] + $where['cost'] );
+		WWBS_Activity::log( 'ai_search', $question, array( 'found' => count( $sources ), 'looked' => $looked, 'works' => self::work_names( $sources ), 'flags' => count( $flags ), 'model' => (string) $res['model'], 'title' => $title ), $id );
 		$emit( 'done', array( 'study' => self::get( $id, $user_id ), 'left' => WWBS_Access::left( $user_id ) ) );
 	}
 
@@ -325,11 +426,11 @@ class WWBS_Studies {
 		if ( is_wp_error( $spend ) ) {
 			return $emit( 'error', array( 'message' => $spend->get_error_message() ) );
 		}
-		$emit( 'phase', 'Looking through the library for what bears on your question…' );
+		$emit( 'phase', 'Searching the library for what bears on your question' );
 		$sources = 'search' === $h['mode']
 			? WWBS_Retrieve::for_question( $h['label'] . ' ' . $question, 16000, array_map( function ( $x ) { return $x['ref']; }, $h['looked'] ) )
 			: WWBS_Retrieve::sources( array( 'ref' => $h['ref'], 'passageText' => $h['passageText'], 'question' => $question, 'mode' => $h['mode'], 'length' => 'short' ) );
-		$emit( 'phase', $sources ? 'Reading ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . self::works_in( $sources ) . '…' : 'Thinking…' );
+		$emit( 'phase', $sources ? 'The AI is reading ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . self::works_in( $sources ) . ' and thinking it through' : 'The AI is thinking it through' );
 		$res = WWBS_OpenRouter::chat(
 			array(
 				'messages'    => WWBS_Prompts::ask_messages( array( 'ref' => $h['label'], 'passageText' => $h['passageText'], 'mode' => $h['mode'] ), $h['thread'], $question, $sources ),
@@ -342,7 +443,9 @@ class WWBS_Studies {
 		);
 		if ( is_wp_error( $res ) || '' === trim( $res['text'] ) ) {
 			WWBS_Access::refund( $spend );
-			return $emit( 'error', array( 'message' => is_wp_error( $res ) ? $res->get_error_message() : 'The AI returned nothing. Please try again.' ) );
+			$message = is_wp_error( $res ) ? $res->get_error_message() : 'The AI returned nothing. Please try again.';
+			WWBS_Activity::log( 'failed', $question, array( 'kind' => 'Follow-up question on ' . $h['label'], 'error' => $message ), $id );
+			return $emit( 'error', array( 'message' => $message ) );
 		}
 		$v     = WWBS_Verify::check( $res['text'], $sources, $h['passageText'], false );
 		$flags = $v['flags'];
@@ -355,6 +458,7 @@ class WWBS_Studies {
 		$thread[] = $answer;
 		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::table() . ' SET thread = %s, cost = cost + %f WHERE id = %d AND user_id = %d', wp_json_encode( $thread ), $res['usage']['cost'], $id, $user_id ) );
 		WWBS_Access::settle( $spend, $res['usage']['cost'] );
+		WWBS_Activity::log( 'question', $question, array( 'kind' => 'On ' . $h['label'], 'works' => self::work_names( $sources ), 'flags' => count( $flags ), 'model' => (string) $res['model'] ), $id );
 		$emit( 'done', array( 'answer' => $answer, 'left' => WWBS_Access::left( $user_id ) ) );
 	}
 }
