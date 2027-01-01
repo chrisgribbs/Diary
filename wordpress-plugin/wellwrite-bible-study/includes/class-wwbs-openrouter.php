@@ -66,9 +66,6 @@ class WWBS_OpenRouter {
 
 	/** Does this key work? Returns what OpenRouter says about it ({ label, limit, usage }) or a WP_Error. */
 	public static function key_info( $key ) {
-		if ( ! preg_match( '/^sk-or-[\w-]{10,200}$/', $key ) ) {
-			return new WP_Error( 'wwbs_key', 'That doesn’t look like an OpenRouter key (they start “sk-or-”).' );
-		}
 		$res = wp_remote_get( self::base() . '/key', array( 'timeout' => 20, 'headers' => self::headers( $key ) ) );
 		if ( is_wp_error( $res ) ) {
 			return new WP_Error( 'wwbs_offline', 'Couldn’t reach OpenRouter (' . $res->get_error_message() . ').' );
@@ -83,6 +80,53 @@ class WWBS_OpenRouter {
 		}
 		$d = isset( $body['data'] ) && is_array( $body['data'] ) ? $body['data'] : array();
 		return array( 'label' => isset( $d['label'] ) ? (string) $d['label'] : '', 'limit' => isset( $d['limit'] ) ? $d['limit'] : null, 'usage' => isset( $d['usage'] ) ? (float) $d['usage'] : 0 );
+	}
+
+	/** Where an administrator signs in and authorises this site (OAuth with PKCE): only the secret's SHA-256 goes along. */
+	public static function auth_url( $callback, $verifier, $state ) {
+		$challenge = rtrim( strtr( base64_encode( hash( 'sha256', $verifier, true ) ), '+/', '-_' ), '=' );
+		$site      = wp_parse_url( home_url(), PHP_URL_HOST );
+		return add_query_arg(
+			array(
+				'callback_url'          => rawurlencode( $callback ),
+				'code_challenge'        => $challenge,
+				'code_challenge_method' => 'S256',
+				'state'                 => $state,
+				'key_label'             => rawurlencode( 'Bible Study on ' . $site ),
+			),
+			defined( 'WWBS_OPENROUTER_AUTH' ) ? WWBS_OPENROUTER_AUTH : 'https://openrouter.ai/auth'
+		);
+	}
+
+	/** Swap the code OpenRouter sent back, and the secret kept here, for a key. Returns the key or a WP_Error. */
+	public static function exchange( $code, $verifier ) {
+		$res = wp_remote_post(
+			self::base() . '/auth/keys',
+			array( 'timeout' => 30, 'headers' => array( 'Content-Type' => 'application/json' ), 'body' => wp_json_encode( array( 'code' => $code, 'code_verifier' => $verifier, 'code_challenge_method' => 'S256' ) ) )
+		);
+		if ( is_wp_error( $res ) ) {
+			return new WP_Error( 'wwbs_offline', 'Couldn’t reach OpenRouter to finish connecting (' . $res->get_error_message() . '). Press Connect to try again.' );
+		}
+		$code_http = wp_remote_retrieve_response_code( $res );
+		$j         = json_decode( wp_remote_retrieve_body( $res ), true );
+		if ( $code_http < 200 || $code_http > 299 || ! is_array( $j ) || empty( $j['key'] ) || ! is_string( $j['key'] ) ) {
+			$said = is_array( $j ) && isset( $j['error'] ) ? ( is_array( $j['error'] ) && isset( $j['error']['message'] ) ? (string) $j['error']['message'] : ( is_string( $j['error'] ) ? $j['error'] : '' ) ) : '';
+			return new WP_Error( 'wwbs_connect', 'OpenRouter didn’t complete the connection' . ( $said ? ' (' . mb_substr( $said, 0, 120 ) . ')' : '' ) . '. Press Connect to try again.' );
+		}
+		return $j['key'];
+	}
+
+	/** What OpenRouter says about the connected key ({ label, limit, usage }), remembered for ten minutes; or a WP_Error. */
+	public static function account() {
+		$cached = get_transient( 'wwbs_or_info' );
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+		$info = self::key_info( self::key() );
+		if ( ! is_wp_error( $info ) ) {
+			set_transient( 'wwbs_or_info', $info, 10 * MINUTE_IN_SECONDS );
+		}
+		return $info;
 	}
 
 	private static function usage_of( $u ) {
