@@ -11,7 +11,7 @@ The Bible study part of WellWrite as a WordPress plugin, for logged-in students 
 
     node wordpress-plugin/build.js
 
-writes the plugin's data from the app's own files (`bible/*.json`, `src/bible.js`, `src/readings/classics.json`) and zips it as `wordpress-plugin/dist/wellwrite-bible-study.zip`. Upload that at Plugins → Add New → Upload Plugin, then go to Settings → Bible Study.
+writes the plugin's data from the app's own files (`bible/*.json`, `src/bible.js`, `src/readings/classics.json`) and zips it as `wordpress-plugin/dist/wellwrite-bible-study.zip`. Upload that at Plugins → Add New → Upload Plugin, then open the Bible Study panel in the dashboard menu. OpenRouter is connected there by signing in and authorising (OAuth with PKCE); `WWBS_OPENROUTER_KEY` in wp-config.php or a pasted key still work.
 
 ## Keeping it in step with the app
 

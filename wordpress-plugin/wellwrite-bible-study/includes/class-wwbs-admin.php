@@ -1,7 +1,13 @@
 <?php
 /**
- * Settings → Bible Study: the AI key and model, who may use it, daily allowances and the monthly budget,
- * the library, and extra Bible versions.
+ * The "Bible Study" panel in the WordPress dashboard (its own item in the side menu): the library, connecting
+ * OpenRouter for the AI, the model, who may use it, daily allowances and the monthly budget, and extra Bible versions.
+ *
+ * OpenRouter is connected by signing in there and pressing Authorize (OAuth with PKCE), so nobody handles a key:
+ *   1. "Connect to OpenRouter" makes a one-time secret, keeps it on this server for ten minutes, and sends the
+ *      administrator to openrouter.ai/auth with only the secret's SHA-256 and this site's return address.
+ *   2. OpenRouter sends them back to /wp-json/wwbs/v1/openrouter with a code. The site checks it is the same
+ *      logged-in administrator and the same attempt, swaps the code and the secret for a key, and stores the key.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -15,19 +21,95 @@ class WWBS_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_init', array( __CLASS__, 'save' ) );
 		add_action( 'wp_ajax_wwbs_library', array( __CLASS__, 'ajax_library' ) );
+		add_action( 'admin_post_wwbs_or_connect', array( __CLASS__, 'connect' ) );
+		add_action( 'admin_post_wwbs_or_disconnect', array( __CLASS__, 'disconnect' ) );
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( WWBS_DIR . 'wellwrite-bible-study.php' ), array( __CLASS__, 'link' ) );
 	}
 
 	public static function menu() {
-		add_options_page( 'Bible Study', 'Bible Study', 'manage_options', self::PAGE, array( __CLASS__, 'page' ) );
+		add_menu_page( 'Bible Study', 'Bible Study', 'manage_options', self::PAGE, array( __CLASS__, 'page' ), 'dashicons-book-alt', 58 );
+	}
+	/** The panel's address, with anything extra for the query string. */
+	public static function url( $more = array() ) {
+		return add_query_arg( array_merge( array( 'page' => self::PAGE ), $more ), admin_url( 'admin.php' ) );
 	}
 	public static function link( $links ) {
-		array_unshift( $links, '<a href="' . esc_url( admin_url( 'options-general.php?page=' . self::PAGE ) ) . '">Settings</a>' );
+		array_unshift( $links, '<a href="' . esc_url( self::url() ) . '">Settings</a>' );
 		return $links;
 	}
 
+	/** Go back to the panel, showing what happened. */
+	private static function back( $text = '', $type = 'success' ) {
+		if ( '' !== $text ) {
+			self::notice( $text, $type );
+		}
+		set_transient( 'settings_errors', self::$notes, 30 );
+		wp_safe_redirect( self::url( array( 'settings-updated' => 1 ) ) );
+		exit;
+	}
+
+	/** Step 1 of connecting: off to OpenRouter to sign in and authorise. */
+	public static function connect() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'Not allowed.', 403 );
+		}
+		check_admin_referer( 'wwbs_or_connect' );
+		$verifier = wp_generate_password( 64, false );
+		$state    = wp_generate_password( 32, false );
+		set_transient( 'wwbs_or_pending_' . get_current_user_id(), array( 'verifier' => $verifier, 'state' => $state ), 10 * MINUTE_IN_SECONDS );
+		wp_redirect( WWBS_OpenRouter::auth_url( rest_url( WWBS_Rest::NS . '/openrouter' ), $verifier, $state ) );   // phpcs:ignore WordPress.Security.SafeRedirect -- to openrouter.ai
+		exit;
+	}
+
+	public static function routes() {
+		// Open to the redirect from OpenRouter; who may finish is checked inside (a logged-in administrator with an attempt waiting).
+		register_rest_route( WWBS_Rest::NS, '/openrouter', array( 'methods' => 'GET', 'callback' => array( __CLASS__, 'connected' ), 'permission_callback' => '__return_true' ) );
+	}
+
+	/** Step 2 of connecting: back from OpenRouter with a code. */
+	public static function connected( $req ) {
+		// A redirect carries the login cookie but no REST nonce, so read the cookie directly.
+		$uid = (int) wp_validate_auth_cookie( '', 'logged_in' );
+		if ( ! $uid || ! user_can( $uid, 'manage_options' ) ) {
+			wp_safe_redirect( wp_login_url( self::url() ) );
+			exit;
+		}
+		wp_set_current_user( $uid );
+		$pending = get_transient( 'wwbs_or_pending_' . $uid );
+		delete_transient( 'wwbs_or_pending_' . $uid );
+		$code  = (string) $req['code'];
+		$state = (string) $req['state'];
+		if ( ! is_array( $pending ) || '' === $code ) {
+			self::back( 'Connecting to OpenRouter didn’t finish (it waits ten minutes at most). Press Connect to try again.', 'error' );
+		}
+		if ( '' !== $state && ! hash_equals( $pending['state'], $state ) ) {
+			self::back( 'That reply from OpenRouter didn’t match this attempt, so it was ignored. Press Connect to try again.', 'error' );
+		}
+		$key = WWBS_OpenRouter::exchange( $code, $pending['verifier'] );
+		if ( is_wp_error( $key ) ) {
+			self::back( $key->get_error_message(), 'error' );
+		}
+		update_option( 'wwbs_openrouter_key', $key, false );
+		delete_transient( 'wwbs_or_info' );
+		self::back( 'OpenRouter is connected. AI studies are ready.' );
+	}
+
+	public static function disconnect() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'Not allowed.', 403 );
+		}
+		check_admin_referer( 'wwbs_or_disconnect' );
+		delete_option( 'wwbs_openrouter_key' );
+		delete_transient( 'wwbs_or_info' );
+		self::back( 'OpenRouter is disconnected, and this site has forgotten its key. To cancel the key itself, delete it at openrouter.ai under Keys.' );
+	}
+
+	// Messages for the panel's next showing. Kept here (not with add_settings_error) because connecting to OpenRouter
+	// finishes on a REST request, where WordPress hasn't loaded its admin functions.
+	private static $notes = array();
 	private static function notice( $text, $type = 'success' ) {
-		add_settings_error( 'wwbs', 'wwbs', $text, $type );
+		self::$notes[] = array( 'setting' => 'wwbs', 'code' => 'wwbs', 'message' => $text, 'type' => $type );
 	}
 
 	public static function save() {
@@ -44,11 +126,12 @@ class WWBS_Admin {
 			delete_option( 'wwbs_openrouter_key' );
 			self::notice( 'The OpenRouter key was removed.' );
 		} elseif ( '' !== $key ) {
-			$info = WWBS_OpenRouter::key_info( $key );
+			$info = preg_match( '/^sk-or-[\w-]{10,200}$/', $key ) ? WWBS_OpenRouter::key_info( $key ) : new WP_Error( 'wwbs_key', 'That doesn’t look like an OpenRouter key (they start “sk-or-”).' );
 			if ( is_wp_error( $info ) ) {
 				self::notice( $info->get_error_message(), 'error' );
 			} else {
 				update_option( 'wwbs_openrouter_key', $key, false );
+				delete_transient( 'wwbs_or_info' );
 				self::notice( 'OpenRouter accepted the key' . ( $info['label'] ? ' (' . $info['label'] . ')' : '' ) . '.' );
 			}
 		}
@@ -90,9 +173,7 @@ class WWBS_Admin {
 		}
 		update_option( 'wwbs_settings', $s, false );
 		self::notice( 'Settings saved.' );
-		set_transient( 'settings_errors', get_settings_errors(), 30 );
-		wp_safe_redirect( admin_url( 'options-general.php?page=' . self::PAGE . '&settings-updated=1' ) );
-		exit;
+		self::back();
 	}
 
 	/** One step of loading the library, asked for again and again by the Settings page until it's done. */
@@ -128,6 +209,8 @@ class WWBS_Admin {
 		$packs    = WWBS_Library::installed();
 		$has_key  = WWBS_OpenRouter::has_key();
 		$in_conf  = defined( 'WWBS_OPENROUTER_KEY' ) && WWBS_OPENROUTER_KEY;
+		$or_info  = $has_key ? WWBS_OpenRouter::account() : null;
+		$ready    = $has_key && WWBS_Library::has_packs();
 		$known    = wp_list_pluck( WWBS_OpenRouter::models(), 'id' );
 		$ld       = WWBS_Access::learndash();
 		$courses  = $ld ? get_posts( array( 'post_type' => 'sfwd-courses', 'numberposts' => 300, 'orderby' => 'title', 'order' => 'ASC', 'post_status' => 'publish' ) ) : array();
@@ -137,6 +220,14 @@ class WWBS_Admin {
 		?>
 		<div class="wrap">
 			<h1>Bible Study</h1>
+			<?php settings_errors( 'wwbs' ); ?>
+			<div class="card" style="max-width:900px;margin-bottom:20px">
+				<h2 style="margin-top:0"><?php echo $ready ? 'Ready for students' : 'Getting set up'; ?></h2>
+				<p style="margin:4px 0"><?php echo WWBS_Library::has_packs() ? '✅ The library is installed.' : '⬜ <strong>1.</strong> Install the library (below).'; ?></p>
+				<p style="margin:4px 0"><?php echo $has_key ? '✅ OpenRouter is connected.' : '⬜ <strong>2.</strong> Connect to OpenRouter (below), so studies can be written.'; ?></p>
+				<p style="margin:4px 0">📄 <?php echo $ready ? '' : '<strong>3.</strong> '; ?>Put <code>[wellwrite_bible_study]</code> on a page or in a LearnDash lesson.</p>
+				<p style="margin:4px 0">This month: <strong>US$<?php echo esc_html( number_format( $month['usd'], 2 ) ); ?></strong> of AI over <?php echo esc_html( number_format_i18n( $month['requests'] ) ); ?> requests<?php echo (float) $s['monthly_budget'] > 0 ? ', of a US$' . esc_html( number_format( (float) $s['monthly_budget'], 2 ) ) . ' budget' : ''; ?>.</p>
+			</div>
 			<p>Add Bible study to any page, LearnDash lesson or topic with the shortcode <code>[wellwrite_bible_study]</code>. To open at a passage: <code>[wellwrite_bible_study passage="John 15"]</code>. Only logged-in students see it.</p>
 
 			<h2>The library</h2>
@@ -169,14 +260,30 @@ class WWBS_Admin {
 				<h2>AI studies</h2>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row"><label for="wwbs-or">OpenRouter key</label></th>
+						<th scope="row">OpenRouter</th>
 						<td>
 							<?php if ( $in_conf ) : ?>
-								<p>Set in <code>wp-config.php</code> (<code>WWBS_OPENROUTER_KEY</code>).</p>
+								<p>Connected with the key set in <code>wp-config.php</code> (<code>WWBS_OPENROUTER_KEY</code>).</p>
+							<?php elseif ( $has_key ) : ?>
+								<p><strong>✅ Connected</strong><?php echo is_array( $or_info ) && $or_info['label'] ? ' (key ' . esc_html( $or_info['label'] ) . ')' : ''; ?>.
+								<?php if ( is_array( $or_info ) ) : ?>
+									Used so far on this key: US$<?php echo esc_html( number_format( $or_info['usage'], 2 ) ); ?><?php echo null !== $or_info['limit'] ? ' of a US$' . esc_html( number_format( (float) $or_info['limit'], 2 ) ) . ' limit' : ' (no spending limit set on it)'; ?>.
+								<?php elseif ( is_wp_error( $or_info ) ) : ?>
+									<br><span style="color:#b32d2e"><?php echo esc_html( $or_info->get_error_message() ); ?></span>
+								<?php endif; ?></p>
+								<p>
+									<a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=wwbs_or_connect' ), 'wwbs_or_connect' ) ); ?>">Connect again</a>
+									<a class="button-link" style="margin-left:12px;color:#b32d2e" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=wwbs_or_disconnect' ), 'wwbs_or_disconnect' ) ); ?>">Disconnect</a>
+								</p>
 							<?php else : ?>
-								<input type="password" id="wwbs-or" name="openrouter_key" class="regular-text" autocomplete="off" placeholder="<?php echo $has_key ? 'A key is saved. Paste a new one to replace it.' : 'sk-or-v1-…'; ?>">
-								<?php if ( $has_key ) : ?><label style="margin-left:10px"><input type="checkbox" name="openrouter_forget" value="1"> Remove the saved key</label><?php endif; ?>
-								<p class="description">Your key from openrouter.ai. It stays on this server and is never sent to a student’s browser. It’s safest to make a key just for this site, with a credit limit set at OpenRouter.</p>
+								<p><a class="button button-primary" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=wwbs_or_connect' ), 'wwbs_or_connect' ) ); ?>">Connect to OpenRouter</a></p>
+								<p class="description">You’ll go to openrouter.ai, log in, and press Authorize; then you come straight back here. Nothing to copy or paste.</p>
+							<?php endif; ?>
+							<?php if ( ! $in_conf ) : ?>
+								<p class="description">The connection stays on this server and is never sent to a student’s browser. Studies are paid for from your OpenRouter credit; the monthly budget below caps what this site will spend.</p>
+								<details style="margin-top:8px"><summary>Or paste an OpenRouter key instead</summary>
+									<p><input type="password" id="wwbs-or" name="openrouter_key" class="regular-text" autocomplete="off" aria-label="OpenRouter key" placeholder="sk-or-v1-…"> <span class="description">then Save changes.</span></p>
+								</details>
 							<?php endif; ?>
 						</td>
 					</tr>

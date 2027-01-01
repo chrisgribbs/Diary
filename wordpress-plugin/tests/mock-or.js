@@ -1,11 +1,22 @@
 // A pretend OpenRouter for testing the plugin: checks a key, and "writes" a study that tests every check.
 const http = require('http');
-const seen = [];
+const seen = []; let pending = null;
 http.createServer((req, res) => {
   let body = '';
   req.on('data', d => body += d);
   req.on('end', () => {
     if (req.url === '/_seen') { res.end(JSON.stringify(seen)); return; }
+    // Signing in: the "Authorize" page sends the browser straight back with a code; the exchange checks the PKCE secret.
+    if (req.url.startsWith('/auth?')) {
+      const q = new URL(req.url, 'http://x').searchParams; pending = { challenge: q.get('code_challenge'), method: q.get('code_challenge_method') };
+      const back = new URL(q.get('callback_url')); back.searchParams.set('code', 'test-code-123'); if (q.get('state')) back.searchParams.set('state', process.env.BAD_STATE ? 'wrong' : q.get('state'));
+      seen.push({ auth: Object.fromEntries(q) }); res.writeHead(302, { location: back.toString() }); res.end(); return;
+    }
+    if (req.url === '/auth/keys') {
+      const j = JSON.parse(body || '{}');
+      const ok = pending && j.code === 'test-code-123' && j.code_challenge_method === 'S256' && require('crypto').createHash('sha256').update(j.code_verifier || '').digest('base64url') === pending.challenge;
+      pending = null; res.writeHead(ok ? 200 : 403, { 'content-type': 'application/json' }); res.end(ok ? '{"key":"sk-or-v1-testkey0000000000"}' : '{"error":{"message":"Invalid code or code_verifier"}}'); return;
+    }
     if (req.headers.authorization !== 'Bearer sk-or-v1-testkey0000000000') { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":{"message":"bad key"}}'); return; }
     if (req.url === '/key') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":{"label":"test key","limit":10,"usage":1.5}}'); return; }
     const j = JSON.parse(body); seen.push(j);

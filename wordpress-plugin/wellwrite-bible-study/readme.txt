@@ -3,7 +3,7 @@ Contributors: chrisgribble
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: MIT
 
 A Bible reader, a library of free commentaries, and AI-written studies drawn only from that library, for logged-in students.
@@ -12,7 +12,7 @@ A Bible reader, a library of free commentaries, and AI-written studies drawn onl
 
 Add [wellwrite_bible_study] to a page or a LearnDash lesson. Students read the Bible (World English Bible and King James Version built in), see what the commentaries say on the verses they choose, and can ask for a study written by AI from those commentaries alone, with every source listed and checkable.
 
-Set it up in Settings → Bible Study: install the library, add your OpenRouter key, choose who may use it, and set each student's daily allowance and the site's monthly budget.
+Set it up in the Bible Study panel of the dashboard: install the library, connect to OpenRouter (log in and authorise; no key to paste), choose who may use it, and set each student's daily allowance and the site's monthly budget.
 
 What is sent to the AI service (OpenRouter): the passage in the World English Bible, extracts from the library, and a student's follow-up question. Never a name or an email address.
 

@@ -55,7 +55,7 @@ class WWBS_Page {
 					'hasPacks' => WWBS_Library::has_packs(),
 					'ai'       => WWBS_OpenRouter::has_key(),
 					'left'     => WWBS_Access::left( $uid ),
-					'admin'    => current_user_can( 'manage_options' ) ? admin_url( 'options-general.php?page=' . WWBS_Admin::PAGE ) : '',
+					'admin'    => current_user_can( 'manage_options' ) ? WWBS_Admin::url() : '',
 				)
 			) . ';',
 			'before'

@@ -205,7 +205,7 @@
     else mineTab();
   }
   function setupNote() {
-    return h('p', { class: 'wwbs-empty' }, ['The library of commentaries hasn’t been installed on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Install it in Settings → Bible Study.' }) : 'Please ask the site’s administrator.']);
+    return h('p', { class: 'wwbs-empty' }, ['The library of commentaries hasn’t been installed on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Install it in the Bible Study panel of the dashboard.' }) : 'Please ask the site’s administrator.']);
   }
 
   // A commentary passage in a list: opens to its full text, with its credit.
@@ -281,7 +281,7 @@
   function studyTab() {
     if (S.study) { showStudy(S.study); return; }
     if (!C.hasPacks) { panel.appendChild(setupNote()); return; }
-    if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI studies aren’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Add the OpenRouter key in Settings → Bible Study.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
+    if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI studies aren’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Connect OpenRouter in the Bible Study panel of the dashboard.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
     var modeSel = h('select', { id: 'wwbs-mode', onchange: function () { S.mode = modeSel.value; remember('mode', S.mode); about.textContent = modeOf(S.mode).about; } }, C.modes.map(function (m) { return h('option', { value: m.id, text: m.label }); }));
     var lenSel = h('select', { id: 'wwbs-len', onchange: function () { S.length = lenSel.value; remember('length', S.length); } }, C.lengths.map(function (l) { return h('option', { value: l.id, text: l.label + ' (about ' + l.words + ' words)' }); }));
     modeSel.value = S.mode; lenSel.value = S.length;
