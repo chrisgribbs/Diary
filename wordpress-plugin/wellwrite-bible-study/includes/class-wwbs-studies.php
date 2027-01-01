@@ -41,7 +41,15 @@ class WWBS_Studies {
 
 	private static function shape( $row ) {
 		$modes = WWBS_Prompts::modes();
-		$ref   = self::json( $row['ref'] );
+		$ref    = self::json( $row['ref'] );
+		$search = 'search' === $row['mode'];
+		$looked = array();
+		foreach ( $search ? self::json( $row['passage'] ) : array() as $r ) {
+			$r = WWBS_Refs::clean( $r );
+			if ( $r ) {
+				$looked[] = array( 'ref' => $r, 'label' => WWBS_Refs::label( $r ) );
+			}
+		}
 		return array(
 			'id'          => (int) $row['id'],
 			'at'          => gmdate( 'c', strtotime( $row['created'] . ' UTC' ) ),
@@ -50,11 +58,12 @@ class WWBS_Studies {
 			'ref'         => $ref,
 			'label'       => $row['label'],
 			'mode'        => $row['mode'],
-			'modeLabel'   => isset( $modes[ $row['mode'] ] ) ? $modes[ $row['mode'] ]['label'] : '',
+			'modeLabel'   => 'search' === $row['mode'] ? 'AI search' : ( isset( $modes[ $row['mode'] ] ) ? $modes[ $row['mode'] ]['label'] : '' ),
 			'length'      => $row['length'],
 			'title'       => $row['title'],
 			'md'          => $row['md'],
-			'passageText' => $row['passage'],
+			'passageText' => $search ? '' : $row['passage'],
+			'looked'      => $looked,   // for an AI search: the passages it looked in, [ { ref, label } ]
 			'translation' => 'World English Bible',
 			'sources'     => self::json( $row['sources'] ),
 			'flags'       => self::json( $row['flags'] ),
@@ -70,7 +79,7 @@ class WWBS_Studies {
 		$modes = WWBS_Prompts::modes();
 		$out   = array();
 		foreach ( (array) $rows as $r ) {
-			$out[] = array( 'id' => (int) $r['id'], 'at' => gmdate( 'c', strtotime( $r['created'] . ' UTC' ) ), 'label' => $r['label'], 'title' => $r['title'], 'modeLabel' => isset( $modes[ $r['mode'] ] ) ? $modes[ $r['mode'] ]['label'] : '' );
+			$out[] = array( 'id' => (int) $r['id'], 'at' => gmdate( 'c', strtotime( $r['created'] . ' UTC' ) ), 'label' => $r['label'], 'title' => $r['title'], 'modeLabel' => 'search' === $r['mode'] ? 'AI search' : ( isset( $modes[ $r['mode'] ] ) ? $modes[ $r['mode'] ]['label'] : '' ) );
 		}
 		return $out;
 	}
@@ -206,6 +215,101 @@ class WWBS_Studies {
 		$emit( 'done', array( 'study' => self::get( $id, $user_id ), 'left' => WWBS_Access::left( $user_id ) ) );
 	}
 
+	/**
+	 * "AI search": a question or topic, answered by the AI from the library passages that match it and nothing else.
+	 * If nothing in the library matches, the AI isn't asked at all (and nothing is taken from the day's allowance).
+	 * The answer is kept with the student's studies, so it can be reopened and followed up. Events as in generate().
+	 */
+	public static function search( $user_id, $question, $emit ) {
+		global $wpdb;
+		$question = trim( preg_replace( '/\s+/u', ' ', mb_substr( (string) $question, 0, 600 ) ) );
+		if ( mb_strlen( $question ) < 3 ) {
+			return $emit( 'error', array( 'message' => 'Type a question or a topic first.' ) );
+		}
+		if ( ! WWBS_OpenRouter::has_key() ) {
+			return $emit( 'error', array( 'message' => 'AI isn’t set up on this site yet. Please tell the site’s administrator.' ) );
+		}
+		$emit( 'phase', 'Working out where in the Bible to look…' );
+		$where   = self::where( $question );
+		$emit( 'phase', $where['refs'] ? 'Searching the library on ' . implode( ', ', array_map( array( 'WWBS_Refs', 'label' ), $where['refs'] ) ) . '…' : 'Searching the library…' );
+		$sources = WWBS_Retrieve::for_question( $question, 24000, $where['refs'], $where['words'] );
+		if ( ! $sources ) {
+			return $emit( 'error', array( 'message' => 'Nothing in the library matches that, so there is nothing for the AI to answer from. Try other words, or choose a Bible passage and study that.' ) );
+		}
+		$spend = WWBS_Access::spend( $user_id, 'study' );
+		if ( is_wp_error( $spend ) ) {
+			return $emit( 'error', array( 'message' => $spend->get_error_message() ) );
+		}
+		$label = mb_strlen( $question ) > 110 ? mb_substr( $question, 0, 107 ) . '…' : $question;
+		$wpdb->insert(
+			self::table(),
+			array( 'user_id' => $user_id, 'created' => self::now(), 'status' => 'writing', 'ref' => '[]', 'label' => $label, 'mode' => 'search', 'length' => '', 'topic' => mb_substr( $question, 0, 300 ), 'title' => '', 'model' => '', 'md' => '', 'passage' => wp_json_encode( $where['refs'] ), 'sources' => '[]', 'flags' => '[]', 'thread' => '[]', 'error' => '' )
+		);
+		$id = (int) $wpdb->insert_id;
+		$emit( 'start', array( 'id' => $id ) );
+		$emit( 'phase', 'Reading ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . self::works_in( $sources ) . ', and thinking it through…' );
+		$res = WWBS_OpenRouter::chat(
+			array(
+				'messages'    => WWBS_Prompts::search_messages( $question, $sources ),
+				'maxTokens'   => 12000,
+				'temperature' => 0.4,
+				'reasoning'   => WWBS_Prompts::THINKING,
+				'onBeat'      => function () use ( $emit ) { $emit( 'beat', null ); },
+				'onDelta'     => function ( $piece ) use ( $emit ) { $emit( 'delta', $piece ); },
+			)
+		);
+		if ( is_wp_error( $res ) || '' === trim( $res['text'] ) ) {
+			$message = is_wp_error( $res ) ? $res->get_error_message() : 'The AI returned nothing. Please try again.';
+			$wpdb->update( self::table(), array( 'status' => 'error', 'error' => $message ), array( 'id' => $id ) );
+			WWBS_Access::refund( $spend );
+			return $emit( 'error', array( 'message' => $message ) );
+		}
+		$emit( 'phase', 'Checking quotations against the sources…' );
+		$v     = WWBS_Verify::check( $res['text'], $sources, '', false );
+		$flags = $v['flags'];
+		if ( $res['cut'] ) {
+			$flags[] = array( 'kind' => 'cut', 'text' => 'The AI stopped before it finished, so the end is missing. Try again.' );
+		}
+		$title = preg_match( '/^#\s+(.+)$/m', $v['md'], $m ) ? trim( $m[1] ) : $label;
+		$wpdb->update(
+			self::table(),
+			array( 'status' => 'done', 'title' => mb_substr( $title, 0, 200 ), 'model' => substr( (string) $res['model'], 0, 120 ), 'cost' => $res['usage']['cost'] + $where['cost'], 'md' => $v['md'], 'sources' => wp_json_encode( self::source_list( $sources ) ), 'flags' => wp_json_encode( $flags ) ),
+			array( 'id' => $id )
+		);
+		WWBS_Access::settle( $spend, $res['usage']['cost'] + $where['cost'] );
+		$emit( 'done', array( 'study' => self::get( $id, $user_id ), 'left' => WWBS_Access::left( $user_id ) ) );
+	}
+
+	/**
+	 * Where to look for a question: [ refs (real passages, stored form), words, cost ]. The AI suggests; every
+	 * reference is checked to exist, and anything else it says is ignored. If it can't be asked, the search goes on
+	 * by the question's own words.
+	 */
+	private static function where( $question ) {
+		$out = array( 'refs' => array(), 'words' => array(), 'cost' => 0 );
+		$res = WWBS_OpenRouter::chat( array( 'messages' => WWBS_Prompts::find_messages( $question ), 'maxTokens' => 2000, 'temperature' => 0 ) );
+		if ( is_wp_error( $res ) ) {
+			return $out;
+		}
+		$out['cost'] = $res['usage']['cost'];
+		$j           = preg_match( '/\{.*\}/s', $res['text'], $m ) ? json_decode( $m[0], true ) : null;
+		if ( ! is_array( $j ) ) {
+			return $out;
+		}
+		foreach ( array_slice( isset( $j['passages'] ) && is_array( $j['passages'] ) ? $j['passages'] : array(), 0, 4 ) as $t ) {
+			$r = is_string( $t ) ? WWBS_Refs::clean( WWBS_Refs::parse( $t ) ) : null;
+			if ( $r && '' !== WWBS_Bible::passage( $r )['passageText'] ) {
+				$out['refs'][] = $r;
+			}
+		}
+		foreach ( array_slice( isset( $j['words'] ) && is_array( $j['words'] ) ? $j['words'] : array(), 0, 6 ) as $w ) {
+			if ( is_string( $w ) && preg_match( '/^[A-Za-z-]{3,30}$/', $w ) ) {
+				$out['words'][] = $w;
+			}
+		}
+		return $out;
+	}
+
 	/** A follow-up question about a study: fresh sources for the question, the same rules and checks, kept with the study. */
 	public static function ask( $user_id, $id, $question, $emit ) {
 		global $wpdb;
@@ -222,7 +326,9 @@ class WWBS_Studies {
 			return $emit( 'error', array( 'message' => $spend->get_error_message() ) );
 		}
 		$emit( 'phase', 'Looking through the library for what bears on your question…' );
-		$sources = WWBS_Retrieve::sources( array( 'ref' => $h['ref'], 'passageText' => $h['passageText'], 'question' => $question, 'mode' => $h['mode'], 'length' => 'short' ) );
+		$sources = 'search' === $h['mode']
+			? WWBS_Retrieve::for_question( $h['label'] . ' ' . $question, 16000, array_map( function ( $x ) { return $x['ref']; }, $h['looked'] ) )
+			: WWBS_Retrieve::sources( array( 'ref' => $h['ref'], 'passageText' => $h['passageText'], 'question' => $question, 'mode' => $h['mode'], 'length' => 'short' ) );
 		$emit( 'phase', $sources ? 'Reading ' . count( $sources ) . ' extract' . ( 1 === count( $sources ) ? '' : 's' ) . ' from ' . self::works_in( $sources ) . '…' : 'Thinking…' );
 		$res = WWBS_OpenRouter::chat(
 			array(

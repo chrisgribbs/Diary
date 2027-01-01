@@ -25,10 +25,10 @@ class WWBS_Importer {
 
 	/** What the release offers: [ { id, name, about, files: [ { name, size, sha256 } ] } ], or a WP_Error. */
 	public static function offer() {
-		$res = wp_remote_get( self::release() . '/library.json', array( 'timeout' => 30, 'user-agent' => 'WellWrite Bible Study (WordPress)' ) );
+		$res = wp_remote_get( self::release() . '/library.json', array( 'timeout' => 30, 'user-agent' => 'WellWrite (WordPress)' ) );
 		$j   = is_wp_error( $res ) ? null : json_decode( wp_remote_retrieve_body( $res ), true );
 		if ( ! is_array( $j ) || empty( $j['packs'] ) ) {
-			return new WP_Error( 'wwbs_library', 'Couldn’t reach the Bible study library. Check the site can connect to github.com and try again.' );
+			return new WP_Error( 'wwbs_library', 'Couldn’t reach the WellWrite library. Check the site can connect to github.com and try again.' );
 		}
 		$out = array();
 		foreach ( $j['packs'] as $p ) {

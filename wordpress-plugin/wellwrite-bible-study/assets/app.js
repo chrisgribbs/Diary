@@ -1,4 +1,4 @@
-/* WellWrite Bible Study: the reader, the commentaries and the studies. Plain JavaScript, no build step. */
+/* WellWrite: the reader, the commentaries and the studies. Plain JavaScript, no build step. */
 (function () {
   'use strict';
   var C = window.WWBS, root = document.getElementById('wwbs-app');
@@ -70,7 +70,7 @@
     v: (C.versions.some(function (x) { return x.id === remember('v'); }) && remember('v')) || (C.versions.some(function (x) { return x.id === C.version; }) ? C.version : 'web'),
     b: C.start[0], c: C.start[1], sel: C.start[2] ? [C.start[2], C.start[4] || C.start[2]] : null,
     tab: 'commentary', mode: remember('mode') || C.modes[0].id, length: remember('length') || 'standard',
-    study: null, writing: false, left: C.left
+    study: null, answer: null, writing: false, left: C.left, narrow: undefined
   };
   if (!C.modes.some(function (m) { return m.id === S.mode; })) S.mode = C.modes[0].id;
   if (!C.lengths.some(function (l) { return l.id === S.length; })) S.length = 'standard';
@@ -104,18 +104,46 @@
     ]),
     noteEl, selBar, textEl, copyEl
   ]);
-  var tabs = [['commentary', 'Commentaries'], ['study', 'Study'], ['mine', 'My studies']];
+  // Wide: the Bible on the left, and Commentaries / Study / AI search / My studies as tabs on the right.
+  // Narrow (a phone, a pop-up, a slim column): one thing at a time, with the Bible as the first tab, and the tabs
+  // across the very top so every option is in view without scrolling. "Narrow" goes by the room the plugin has been
+  // given on the page, not the width of the screen.
   var tabBar = h('div', { class: 'wwbs-tabs', role: 'tablist' });
   var panel = h('div', { class: 'wwbs-panel' });
   var side = h('section', { class: 'wwbs-side' }, [tabBar, panel]);
-  root.appendChild(h('div', { class: 'wwbs-cols' }, [reader, side]));
+  var cols = h('div', { class: 'wwbs-cols' }, [reader, side]);
+  root.appendChild(cols);
   verSel.value = S.v;
 
+  function tabList() {
+    var t = [['commentary', 'Commentaries'], ['study', 'Study'], ['ask', 'AI search'], ['mine', 'My studies']];
+    return S.narrow ? [['bible', 'Bible']].concat(t) : t;
+  }
+  function show(tab) { S.tab = tab; drawTabs(); drawPanel(); if (S.narrow && root.scrollIntoView) root.scrollIntoView({ block: 'start' }); }
   function drawTabs() {
     clear(tabBar);
-    tabs.forEach(function (t) {
-      tabBar.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': S.tab === t[0] ? 'true' : 'false', class: S.tab === t[0] ? 'on' : '', text: t[1], onclick: function () { S.tab = t[0]; drawTabs(); drawPanel(); } }));
+    tabList().forEach(function (t) {
+      tabBar.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': S.tab === t[0] ? 'true' : 'false', class: S.tab === t[0] ? 'on' : '', text: t[1], onclick: function () { show(t[0]); } }));
     });
+    root.classList.toggle('wwbs-on-bible', S.tab === 'bible');
+  }
+  function layout() {
+    var narrow = root.clientWidth > 0 && root.clientWidth < 860;
+    if (narrow === S.narrow) return;
+    S.narrow = narrow;
+    root.classList.toggle('wwbs-narrow', narrow);
+    if (narrow) { root.insertBefore(tabBar, cols); if (!S.writing && !S.study && !S.answer) S.tab = 'bible'; }
+    else { side.insertBefore(tabBar, panel); if (S.tab === 'bible') S.tab = 'commentary'; }
+    if (!S.ready) return;
+    drawTabs(); drawSel();
+    if (!S.writing) drawPanel();
+  }
+  /** The colour behind the plugin (the first ancestor that has one), so bars that stay in view aren't see-through. */
+  function backdrop() {
+    for (var el = root; el && el.nodeType === 1; el = el.parentNode) {
+      var c = getComputedStyle(el).backgroundColor;
+      if (c && c !== 'transparent' && !/rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*0\s*\)/.test(c)) { root.style.setProperty('--wwbs-bg', c); return; }
+    }
   }
 
   // ---------- the reader ----------
@@ -192,20 +220,30 @@
   }
   function drawSel() {
     clear(selBar);
-    if (!S.sel) { selBar.appendChild(h('span', { class: 'wwbs-hint', text: 'Tap a verse, then another, to choose a passage.' })); return; }
-    selBar.appendChild(h('strong', { text: label() }));
-    selBar.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Whole chapter', onclick: function () { S.sel = null; paintSel(); drawSel(); drawPanel(); } }));
+    if (S.sel) {
+      selBar.appendChild(h('strong', { text: label() }));
+      selBar.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Whole chapter', onclick: function () { S.sel = null; paintSel(); drawSel(); drawPanel(); } }));
+    } else {
+      selBar.appendChild(h('span', { class: 'wwbs-hint', text: 'Tap a verse, then another, to choose a passage.' }));
+    }
+    // What can be done with the passage, right where it is chosen.
+    selBar.appendChild(h('span', { class: 'wwbs-do' }, [
+      h('button', { type: 'button', class: 'wwbs-primary', text: S.sel ? 'Study these verses' : 'Study this chapter', onclick: function () { if (!S.writing) S.study = null; show('study'); } }),
+      h('button', { type: 'button', text: 'Commentaries', onclick: function () { show('commentary'); } })
+    ]));
   }
 
   // ---------- the panel ----------
   function drawPanel() {
     clear(panel);
+    if (S.tab === 'bible') return;
     if (S.tab === 'commentary') commentaryTab();
     else if (S.tab === 'study') studyTab();
+    else if (S.tab === 'ask') askTab();
     else mineTab();
   }
   function setupNote() {
-    return h('p', { class: 'wwbs-empty' }, ['The library of commentaries hasn’t been installed on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Install it in the Bible Study panel of the dashboard.' }) : 'Please ask the site’s administrator.']);
+    return h('p', { class: 'wwbs-empty' }, ['The library of commentaries hasn’t been installed on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Install it in the WellWrite panel of the dashboard.' }) : 'Please ask the site’s administrator.']);
   }
 
   // A commentary passage in a list: opens to its full text, with its credit.
@@ -278,10 +316,58 @@
     if (!S.left || S.left.studies == null) return '';
     return S.left.studies + (S.left.studies === 1 ? ' study' : ' studies') + ' left today';
   }
+  // ---------- AI search: a question or topic, answered from the library ----------
+  function askTab() {
+    if (S.answer) { showStudy(S.answer); return; }
+    if (!C.hasPacks) { panel.appendChild(setupNote()); return; }
+    if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI isn’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Connect OpenRouter in the WellWrite panel of the dashboard.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
+    var none = S.left && S.left.studies === 0;
+    var q = h('textarea', { id: 'wwbs-askq', rows: '3', maxlength: '600', placeholder: 'e.g. What does it mean to abide in Christ?  ·  forgiveness  ·  Why did Jesus teach in parables?' });
+    var hintEl = h('span', { class: 'wwbs-hint', role: 'status', text: none ? 'You’ve used today’s studies and searches. You can ask more tomorrow.' : leftText() });
+    panel.appendChild(h('form', { class: 'wwbs-start', onsubmit: function (e) {
+      e.preventDefault();
+      if (q.value.trim().length < 3) { hintEl.textContent = 'Type a question or a topic first.'; q.focus(); return; }
+      answer(q.value.trim());
+    } }, [
+      h('h3', { text: 'AI search' }),
+      h('p', { class: 'wwbs-about', text: 'Ask a question or name a topic. The AI finds what the commentaries in this library say about it and answers from those alone, with its sources listed so you can check them. If the library has nothing on it, you’ll be told so.' }),
+      h('label', { for: 'wwbs-askq', text: 'Your question or topic' }), q,
+      h('div', { class: 'wwbs-actions' }, [h('button', { type: 'submit', class: 'wwbs-primary', disabled: none, text: 'Search with AI' }), hintEl]),
+      h('p', { class: 'wwbs-about', text: 'To study a particular passage instead, choose its verses in the Bible and press Study. To look through the commentaries yourself, use the search box under Commentaries.' })
+    ]));
+  }
+  function answer(question) {
+    if (S.writing) return;
+    S.writing = true;
+    clear(panel);
+    var phase = h('p', { class: 'wwbs-phase', role: 'status', text: 'Starting…' });
+    var live = h('div', { class: 'wwbs-study wwbs-live' });
+    panel.appendChild(h('h3', { text: 'AI search' })); panel.appendChild(h('p', { class: 'wwbs-q', text: question }));
+    panel.appendChild(phase); panel.appendChild(live);
+    var text = '', id = 0, timer = null;
+    var setPhase = function (t) { phase.textContent = t; };
+    stream('/answer', { question: question }, {
+      start: function (j) { id = j.id; },
+      phase: setPhase,
+      delta: function (piece) { text += piece; if (!timer) timer = setTimeout(function () { timer = null; live.innerHTML = markdown(text); }, 250); }
+    }).catch(function (e) {
+      if (e.dropped && id) return waitFor(id, setPhase);
+      throw e;
+    }).then(function (r) {
+      S.writing = false; S.answer = r.study; if (r.left) S.left = r.left;
+      S.tab = 'ask'; drawTabs(); drawPanel();
+    }).catch(function (e) {
+      S.writing = false;
+      clear(panel);
+      panel.appendChild(h('p', { class: 'wwbs-error', role: 'alert', text: e.message }));
+      panel.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Back', onclick: drawPanel }));
+    });
+  }
+
   function studyTab() {
     if (S.study) { showStudy(S.study); return; }
     if (!C.hasPacks) { panel.appendChild(setupNote()); return; }
-    if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI studies aren’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Connect OpenRouter in the Bible Study panel of the dashboard.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
+    if (!C.ai) { panel.appendChild(h('p', { class: 'wwbs-empty' }, ['AI studies aren’t set up on this site yet. ', C.admin ? h('a', { href: C.admin, text: 'Connect OpenRouter in the WellWrite panel of the dashboard.' }) : 'The Bible and the commentaries are here to read meanwhile.'])); return; }
     var modeSel = h('select', { id: 'wwbs-mode', onchange: function () { S.mode = modeSel.value; remember('mode', S.mode); about.textContent = modeOf(S.mode).about; } }, C.modes.map(function (m) { return h('option', { value: m.id, text: m.label }); }));
     var lenSel = h('select', { id: 'wwbs-len', onchange: function () { S.length = lenSel.value; remember('length', S.length); } }, C.lengths.map(function (l) { return h('option', { value: l.id, text: l.label + ' (about ' + l.words + ' words)' }); }));
     modeSel.value = S.mode; lenSel.value = S.length;
@@ -408,19 +494,26 @@
     return el;
   }
   function showStudy(s) {
+    var search = s.mode === 'search';
     clear(panel);
     var list = sourceList(s.sources || []);
     var works = {}; (s.sources || []).forEach(function (x) { works[x.author === 'Tyndale House Publishers' ? x.work : x.author] = 1; });
     var names = Object.keys(works);
     panel.appendChild(h('div', { class: 'wwbs-studyhead' }, [
-      h('button', { type: 'button', class: 'wwbs-link', text: '‹ New study', onclick: function () { S.study = null; drawPanel(); } }),
+      h('button', { type: 'button', class: 'wwbs-link', text: search ? '‹ New search' : '‹ New study', onclick: function () { if (search) S.answer = null; else S.study = null; drawPanel(); } }),
       h('button', { type: 'button', class: 'wwbs-link', text: 'Print', onclick: function () { document.body.classList.add('wwbs-printing'); window.print(); setTimeout(function () { document.body.classList.remove('wwbs-printing'); }, 500); } })
     ]));
     var art = h('article', { class: 'wwbs-article' });
-    art.appendChild(h('p', { class: 'wwbs-meta', text: s.label + ' · ' + s.modeLabel + ' · ' + when(s.at) }));
+    art.appendChild(h('p', { class: 'wwbs-meta', text: (search ? '' : s.label + ' · ') + s.modeLabel + ' · ' + when(s.at) }));
+    if (search) art.appendChild(h('p', { class: 'wwbs-q', text: s.label }));
+    if (search && (s.looked || []).length) {
+      art.appendChild(h('p', { class: 'wwbs-looked' }, [h('span', { text: 'Looked in the commentaries on: ' })].concat(s.looked.map(function (l) {
+        return h('button', { type: 'button', title: 'Open ' + l.label + ' in the Bible', text: l.label, onclick: function () { go(l.ref[0], l.ref[1], l.ref[2] ? [l.ref[2], l.ref[1] === l.ref[3] ? l.ref[4] : l.ref[2]] : null); if (S.narrow) show('bible'); } });
+      }))));
+    }
     art.appendChild(h('p', { class: 'wwbs-ai' }, [h('strong', { text: 'Written by AI' }), names.length ? ' from ' + (s.sources.length) + ' extracts of ' + names.join(', ') + ', and from nothing else. Tap a label like ' : ' from the Bible text alone. ', names.length ? h('span', { class: 'wwbs-tag', text: 'S1' }) : null, names.length ? ' to read the extract a statement rests on. AI can still misread a source, so check anything you rely on.' : 'AI can still be wrong, so weigh it against the passage.']));
     var fl = flagList(s.flags); if (fl) art.appendChild(fl);
-    art.appendChild(h('blockquote', { class: 'wwbs-passage' }, s.passageText.split('\n').map(function (l) { return h('p', { text: l }); }).concat([h('cite', { text: s.label + ' (World English Bible)' })])));
+    if (!search) art.appendChild(h('blockquote', { class: 'wwbs-passage' }, s.passageText.split('\n').map(function (l) { return h('p', { text: l }); }).concat([h('cite', { text: s.label + ' (World English Bible)' })])));
     art.appendChild(cited(s.md, list));
     art.appendChild(list);
     if (s.barclay) art.appendChild(h('p', { class: 'wwbs-credit' }, ['Compare with William Barclay’s Daily Study Bible on ', h('a', { href: s.barclay.url, target: '_blank', rel: 'noopener', text: s.barclay.label + ' at StudyLight' }), ' (opens their site; not used in this study).']));
@@ -437,7 +530,7 @@
       thread.appendChild(box);
     }
     (s.thread || []).forEach(addTurn);
-    var q = h('textarea', { rows: '2', maxlength: '1500', placeholder: 'Ask a question about this passage…', 'aria-label': 'Ask a question about this passage' });
+    var q = h('textarea', { rows: '2', maxlength: '1500', placeholder: search ? 'Ask a follow-up question…' : 'Ask a question about this passage…', 'aria-label': search ? 'Ask a follow-up question' : 'Ask a question about this passage' });
     var askBtn = h('button', { type: 'submit', class: 'wwbs-primary', text: 'Ask' });
     var askNote = h('span', { class: 'wwbs-hint', role: 'status' });
     var form = h('form', { class: 'wwbs-ask', onsubmit: function (e) {
@@ -460,7 +553,7 @@
         askNote.textContent = e2.dropped ? 'The connection dropped. Reopen this study from My studies in a minute to see the answer.' : e2.message;
       }).then(function () { askBtn.disabled = false; });
     } }, [q, h('div', { class: 'wwbs-actions' }, [askBtn, askNote])]);
-    panel.appendChild(h('section', { class: 'wwbs-talk' }, [h('h3', { text: 'Ask about this passage' }), h('p', { class: 'wwbs-about', text: 'Answers come from the passage and the commentaries only. If they don’t cover your question, the answer will say so.' }), thread, form]));
+    panel.appendChild(h('section', { class: 'wwbs-talk' }, [h('h3', { text: search ? 'Ask a follow-up' : 'Ask about this passage' }), h('p', { class: 'wwbs-about', text: (search ? 'Answers come from the commentaries only.' : 'Answers come from the passage and the commentaries only.') + ' If they don’t cover your question, the answer will say so.' }), thread, form]));
   }
 
   function mineTab() {
@@ -473,11 +566,11 @@
       r.items.forEach(function (it) {
         var li = h('li', null, [
           h('button', { type: 'button', class: 'wwbs-open', onclick: function () {
-            api('/study/' + it.id).then(function (s) { S.study = s; S.tab = 'study'; drawTabs(); drawPanel(); }).catch(function (e) { note(e.message); });
+            api('/study/' + it.id).then(function (s) { if (s.mode === 'search') { S.answer = s; show('ask'); } else { S.study = s; show('study'); } }).catch(function (e) { note(e.message); });
           } }, [h('strong', { text: it.title || it.label }), h('span', { text: it.label + ' · ' + it.modeLabel + ' · ' + when(it.at) })]),
           h('button', { type: 'button', class: 'wwbs-link', 'aria-label': 'Delete ' + (it.title || it.label), text: 'Delete', onclick: function () {
             if (!window.confirm('Delete this study? This can’t be undone.')) return;
-            api('/study/' + it.id, { method: 'DELETE' }).then(function () { if (S.study && S.study.id === it.id) S.study = null; ul.removeChild(li); }).catch(function (e) { note(e.message); });
+            api('/study/' + it.id, { method: 'DELETE' }).then(function () { if (S.study && S.study.id === it.id) S.study = null; if (S.answer && S.answer.id === it.id) S.answer = null; ul.removeChild(li); }).catch(function (e) { note(e.message); });
           } })
         ]);
         ul.appendChild(li);
@@ -486,6 +579,10 @@
     }).catch(function (e) { clear(panel).appendChild(h('p', { class: 'wwbs-error', text: e.message })); });
   }
 
+  backdrop();
+  layout();
+  S.ready = true;
   drawTabs();
   loadChapter();
+  if (window.ResizeObserver) new ResizeObserver(layout).observe(root); else window.addEventListener('resize', layout);
 })();

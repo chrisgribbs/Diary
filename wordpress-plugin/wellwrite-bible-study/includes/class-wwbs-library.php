@@ -250,28 +250,49 @@ class WWBS_Library {
 		return $kept;
 	}
 
-	/** Passages sharing the most telling words with the text (each word weighted by how rare it is): [ { pack, i, score, hits, src, cat } ]. */
-	public static function by_words( $text, $limit = 60 ) {
+	/**
+	 * Passages sharing the most telling words with the text (each word weighted by how rare it is):
+	 * [ { pack, i, score, hits, src, cat } ]. $focus is for a short question or topic rather than a passage.
+	 */
+	public static function by_words( $text, $limit = 60, $focus = false ) {
 		global $wpdb;
 		$q = array_slice( array_values( array_unique( WWBS_Text::tokenize( $text ) ) ), 0, 400 );
+		if ( $focus ) {   // a question, not a passage: its little words ("what does … mean") say nothing about the subject
+			$q = array_values( array_diff( $q, array( 'mean', 'meaning', 'bible', 'scripture', 'say', 'tell', 'explain', 'teach', 'verse', 'passage', 'about', 'christian' ) ) );
+		}
 		if ( ! $q ) {
 			return array();
 		}
 		$packs  = self::packs();
 		$marks  = implode( ',', array_fill( 0, count( $q ), '%s' ) );
-		$rows   = $wpdb->get_results( $wpdb->prepare( 'SELECT pack, ids FROM ' . self::table( 'terms' ) . " WHERE term IN ($marks)", $q ), ARRAY_A );   // phpcs:ignore WordPress.DB.PreparedSQL
+		$rows   = $wpdb->get_results( $wpdb->prepare( 'SELECT pack, term, ids FROM ' . self::table( 'terms' ) . " WHERE term IN ($marks)", $q ), ARRAY_A );   // phpcs:ignore WordPress.DB.PreparedSQL
 		$scores = array();
 		$hits   = array();
+		$spread = array();   // how many passages each word is telling for, across the whole library
+		$with   = array();   // the passages each word is telling for
 		foreach ( (array) $rows as $row ) {
 			if ( ! isset( $packs[ $row['pack'] ] ) || '' === $row['ids'] ) {
 				continue;
 			}
 			$list = explode( ',', $row['ids'] );
 			$idf  = log( 1 + max( 1, (int) $packs[ $row['pack'] ]['count'] ) / count( $list ) );
+			$spread[ $row['term'] ] = ( isset( $spread[ $row['term'] ] ) ? $spread[ $row['term'] ] : 0 ) + count( $list );
 			foreach ( $list as $i ) {
 				$k            = $row['pack'] . ':' . $i;
 				$scores[ $k ] = ( isset( $scores[ $k ] ) ? $scores[ $k ] : 0 ) + $idf;
 				$hits[ $k ]   = ( isset( $hits[ $k ] ) ? $hits[ $k ] : 0 ) + 1;
+				if ( $focus ) {
+					$with[ $row['term'] ][ $k ] = 1;
+				}
+			}
+		}
+		// For a question, the rarest of its words is its subject ("abide" in "abide in Christ"): keep to passages that
+		// have it, so common words don't pull in passages about something else. (Unless hardly any passage has it.)
+		if ( $focus && count( $spread ) > 1 ) {
+			asort( $spread );
+			$rarest = key( $spread );
+			if ( count( $with[ $rarest ] ) >= 3 ) {
+				$scores = array_intersect_key( $scores, $with[ $rarest ] );
 			}
 		}
 		arsort( $scores );

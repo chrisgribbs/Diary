@@ -39,7 +39,7 @@ class WWBS_OpenRouter {
 			'Authorization' => 'Bearer ' . $key,
 			'Content-Type'  => 'application/json',
 			'HTTP-Referer'  => home_url(),
-			'X-Title'       => 'WellWrite Bible Study',
+			'X-Title'       => 'WellWrite',
 		);
 	}
 
@@ -92,7 +92,7 @@ class WWBS_OpenRouter {
 				'code_challenge'        => $challenge,
 				'code_challenge_method' => 'S256',
 				'state'                 => $state,
-				'key_label'             => rawurlencode( 'Bible Study on ' . $site ),
+				'key_label'             => rawurlencode( 'WellWrite on ' . $site ),
 			),
 			defined( 'WWBS_OPENROUTER_AUTH' ) ? WWBS_OPENROUTER_AUTH : 'https://openrouter.ai/auth'
 		);

@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name:       WellWrite Bible Study
- * Description:       A Bible reader, a library of free commentaries and study guides, and AI-written studies drawn only from that library. For logged-in students; works with LearnDash. Add it to a page or lesson with [wellwrite_bible_study].
- * Version:           0.3.0
+ * Plugin Name:       WellWrite
+ * Description:       A Bible reader, a library of free commentaries and study guides, and AI-written studies drawn only from that library. For logged-in students; works with LearnDash. Add it to a page or lesson with [wellwrite].
+ * Version:           0.4.0
  * Requires at least: 5.9
  * Requires PHP:      7.4
  * Author:            Chris Gribble
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WWBS_VERSION', '0.3.0' );
+define( 'WWBS_VERSION', '0.4.0' );
 define( 'WWBS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WWBS_URL', plugin_dir_url( __FILE__ ) );
 define( 'WWBS_DB_VERSION', '1' );
