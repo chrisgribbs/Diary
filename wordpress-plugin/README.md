@@ -1,4 +1,4 @@
-# WellWrite Bible Study for WordPress
+# WellWrite for WordPress
 
 The Bible study part of WellWrite as a WordPress plugin, for logged-in students (works with LearnDash). No journal.
 
@@ -22,7 +22,9 @@ The PHP in `wellwrite-bible-study/includes` is a port of `src/study/*.js`. When 
 
 Both print the sources chosen for each passage; the lists must match. `tests/mock-or.js` is a pretend OpenRouter that writes a study breaking every rule, to see the checks catch it (point the site at it with `define( 'WWBS_OPENROUTER_BASE', 'http://127.0.0.1:8898' );`).
 
-Not in the plugin yet: search by meaning (embeddings), starting from a theme, bookmarks, audio.
+**AI search** (0.4.0): a question or topic with no passage. The AI first suggests where in the Bible to look (its only use of its own knowledge; every reference is checked to exist), the library supplies what is said on those passages plus keyword matches, and the answer is written from those extracts alone.
+
+Not in the plugin yet: search by meaning (embeddings), bookmarks, audio.
 
 ## Releasing a new version
 

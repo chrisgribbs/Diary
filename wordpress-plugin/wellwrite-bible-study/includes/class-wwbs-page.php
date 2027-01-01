@@ -1,6 +1,6 @@
 <?php
 /**
- * The [wellwrite_bible_study] shortcode: the reader, the commentaries and the studies, for a logged-in student.
+ * The [wellwrite] shortcode (also answers to its first name, [wellwrite_bible_study]): the reader, the commentaries and the studies, for a logged-in student.
  * Options: passage="John 15" (where to open), version="web".
  */
 
@@ -12,16 +12,17 @@ class WWBS_Page {
 	private static $shown = false;
 
 	public static function init() {
-		add_shortcode( 'wellwrite_bible_study', array( __CLASS__, 'shortcode' ) );
+		add_shortcode( 'wellwrite', array( __CLASS__, 'shortcode' ) );
+		add_shortcode( 'wellwrite_bible_study', array( __CLASS__, 'shortcode' ) );   // its first name; pages that use it keep working
 	}
 
 	public static function shortcode( $atts ) {
 		$atts = shortcode_atts( array( 'passage' => '', 'version' => 'web' ), $atts, 'wellwrite_bible_study' );
 		if ( ! is_user_logged_in() ) {
-			return '<div class="wwbs-gate"><p>Please <a href="' . esc_url( wp_login_url( get_permalink() ) ) . '">log in</a> to use Bible study.</p></div>';
+			return '<div class="wwbs-gate"><p>Please <a href="' . esc_url( wp_login_url( get_permalink() ) ) . '">log in</a> to use WellWrite.</p></div>';
 		}
 		if ( ! WWBS_Access::allowed() ) {
-			return '<div class="wwbs-gate"><p>Bible study is for students enrolled in a course here.</p></div>';
+			return '<div class="wwbs-gate"><p>WellWrite is for students enrolled in a course here.</p></div>';
 		}
 		if ( self::$shown ) {
 			return '';   // one to a page
@@ -60,6 +61,6 @@ class WWBS_Page {
 			) . ';',
 			'before'
 		);
-		return '<div id="wwbs-app" class="wwbs alignwide"><noscript>Bible study needs JavaScript turned on.</noscript></div>';
+		return '<div id="wwbs-app" class="wwbs alignwide"><noscript>WellWrite needs JavaScript turned on.</noscript></div>';
 	}
 }

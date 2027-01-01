@@ -9,6 +9,7 @@
  *   GET  passage?id=                     one commentary passage in full, with its credit
  *   GET  search?q=                       the library by keyword
  *   POST study                           write a study (the answer streams as it's written)
+ *   POST answer                          "AI search": a question or topic answered from the library (streams)
  *   GET  study/<id>   DELETE study/<id>  a saved study
  *   POST study/<id>/ask                  a follow-up question (streams)
  *   GET  studies                         my saved studies
@@ -27,10 +28,10 @@ class WWBS_Rest {
 
 	public static function may() {
 		if ( ! is_user_logged_in() ) {
-			return new WP_Error( 'wwbs_login', 'Please log in to use Bible study.', array( 'status' => 401 ) );
+			return new WP_Error( 'wwbs_login', 'Please log in to use WellWrite.', array( 'status' => 401 ) );
 		}
 		if ( ! WWBS_Access::allowed() ) {
-			return new WP_Error( 'wwbs_access', 'Bible study is for students enrolled in a course here.', array( 'status' => 403 ) );
+			return new WP_Error( 'wwbs_access', 'WellWrite is for students enrolled in a course here.', array( 'status' => 403 ) );
 		}
 		return true;
 	}
@@ -46,6 +47,7 @@ class WWBS_Rest {
 		$r( '/search', 'GET', 'search' );
 		$r( '/studies', 'GET', 'studies' );
 		$r( '/study', 'POST', 'study' );
+		$r( '/answer', 'POST', 'answer' );
 		$r( '/study/(?P<id>\d+)', 'GET', 'study_get' );
 		$r( '/study/(?P<id>\d+)', 'DELETE', 'study_delete' );
 		$r( '/study/(?P<id>\d+)/ask', 'POST', 'ask' );
@@ -187,6 +189,14 @@ class WWBS_Rest {
 		}
 		$emit = self::stream();
 		WWBS_Studies::generate( get_current_user_id(), array( 'ref' => $ref, 'mode' => isset( $p['mode'] ) ? (string) $p['mode'] : '', 'length' => isset( $p['length'] ) ? (string) $p['length'] : '' ), $emit );
+		exit;
+	}
+
+	/** "AI search": a question or topic answered from the library (streams like a study). */
+	public static function answer( $req ) {
+		$p    = $req->get_json_params();
+		$emit = self::stream();
+		WWBS_Studies::search( get_current_user_id(), isset( $p['question'] ) ? (string) $p['question'] : '', $emit );
 		exit;
 	}
 

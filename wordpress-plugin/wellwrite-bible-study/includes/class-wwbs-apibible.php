@@ -29,7 +29,7 @@ class WWBS_ApiBible {
 
 	private static function get( $path, $key = null ) {
 		$res = wp_remote_get(
-			self::BASE . $path,
+			untrailingslashit( defined( 'WWBS_APIBIBLE_BASE' ) ? WWBS_APIBIBLE_BASE : self::BASE ) . $path,
 			array( 'timeout' => 20, 'headers' => array( 'api-key' => null === $key ? self::key() : $key, 'accept' => 'application/json' ) )
 		);
 		if ( is_wp_error( $res ) ) {

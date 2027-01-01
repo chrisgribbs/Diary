@@ -114,7 +114,7 @@ class WWBS_Updater {
 			$log .= '</ul>';
 		}
 		return (object) array(
-			'name'          => 'WellWrite Bible Study',
+			'name'          => 'WellWrite',
 			'slug'          => self::SLUG,
 			'version'       => $l['version'],
 			'author'        => 'Chris Gribble',

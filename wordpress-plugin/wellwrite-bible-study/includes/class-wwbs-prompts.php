@@ -225,11 +225,52 @@ TXT;
 		);
 	}
 
+	/**
+	 * "AI search", step one: where in the Bible to look. The AI's own knowledge is used here and only here, to point
+	 * at passages; what the library says on them is then fetched, and the answer is written from that alone.
+	 */
+	public static function find_messages( $question ) {
+		return array(
+			array( 'role' => 'system', 'content' => 'You help a reader find where the Bible speaks to a question, so a library of commentaries can be searched. You do not answer the question. Reply with JSON only, no other words.' ),
+			array( 'role' => 'user', 'content' => "The question or topic:\n\"\"\"\n$question\n\"\"\"\n\nReply with exactly this JSON shape:\n{\"passages\": [\"John 15:1-11\", \"1 John 2:24-28\"], \"words\": [\"abide\", \"remain\", \"vine\"]}\n\n\"passages\": up to four Bible passages that most directly speak to it, most relevant first, each written as Book Chapter:Verse-Verse within one chapter and no longer than about fifteen verses. Use an empty list if no passage clearly fits.\n\"words\": up to six single English words a commentary on this subject would be likely to use." ),
+		);
+	}
+
+	/** "AI search": a question or topic answered from whatever the library says about it, and nothing else. */
+	public static function search_messages( $question, $sources ) {
+		$rules = implode(
+			"\n",
+			array(
+				'A reader is searching the library of commentaries with this question or topic:',
+				'"""',
+				$question,
+				'"""',
+				'',
+				'Answer it only from the numbered sources below. There is no Bible passage printed with this request, so quote Scripture only where a source itself quotes it, and cite that source.',
+				'- Start with one line: "# " and a short title of your own.',
+				'- Then answer in plain, unhurried paragraphs, about 400 to 700 words (fewer if the sources give less). No other headings, no list of sources, no questions for reflection and no prayer.',
+				'- Every statement carries the label of the source it rests on, like [S2]. Draw on several sources, and where they differ, say so and give each its label.',
+				'- If the sources only partly answer the question, say plainly in your first paragraph what they do not cover. If they do not answer it at all, say so in two or three sentences and stop. Never fill the gap from your own general knowledge, and never guess.',
+				'- Where it helps, name the Bible passages the sources point to, so the reader can go and study them.',
+				'',
+				'Sources (the only material you may draw on):',
+				self::source_block( $sources ),
+			)
+		);
+		return array(
+			array( 'role' => 'system', 'content' => self::system() ),
+			array( 'role' => 'user', 'content' => $rules ),
+		);
+	}
+
 	/** A follow-up question in the conversation about a study. */
 	public static function ask_messages( $study, $history, $question, $sources ) {
 		$modes = self::modes();
 		$mode  = isset( $modes[ $study['mode'] ] ) ? $modes[ $study['mode'] ] : $modes['devotional'];
 		$intro = "We are studying {$study['ref']} together ({$mode['label']}). The passage (WEB):\n\"\"\"\n{$study['passageText']}\n\"\"\"";
+		if ( '' === trim( (string) $study['passageText'] ) ) {   // the conversation began as an AI search, not a passage
+			$intro = "The reader is searching the library of commentaries. Their first question or topic was:\n\"\"\"\n{$study['ref']}\n\"\"\"\nThere is no Bible passage printed with this request, so quote Scripture only where a source itself quotes it.";
+		}
 		$rules = ( ! empty( $mode['voice'] ) ? 'Answer as the teacher of this study: clear, warm and explanatory, with the background and any word study the sources give. ' : '' ) .
 			'Take time with the reader’s question. Answer in unhurried, thoughtful paragraphs (about 400 to 700 words; shorter if the sources give less), in the same voice, only from the passage and the sources below. Cite the sources with their labels. If the passage and the sources do not answer the question, say so plainly in your first sentence, then offer what they do give that bears on it; never answer from your own general knowledge and never guess at facts. Speak to a reader living now. If the question is personal, don’t advise or fix: reflect, and you may end with one honest, open question. Plain prose, no headings.';
 		$msgs  = array(

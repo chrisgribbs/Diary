@@ -17,6 +17,60 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 class WWBS_Retrieve {
+	/**
+	 * Sources for a question or topic that names no passage ("AI search"), so that several commentaries answer together:
+	 *  1. what the library says on the passages suggested for the question (see WWBS_Prompts::find_messages), taking
+	 *     turns between the passages, up to about two thirds of the budget;
+	 *  2. then the passages that share the question's most telling words.
+	 * At most two from any one work.
+	 */
+	public static function for_question( $question, $budget = 24000, $refs = array(), $words = array() ) {
+		$out      = array();
+		$seen     = array();
+		$per_work = array();
+		$used     = 0;
+		$take     = function ( $h, $why, $limit ) use ( &$out, &$seen, &$per_work, &$used ) {
+			$key = $h['pack'] . ':' . $h['i'];
+			$n   = isset( $per_work[ $h['src'] ] ) ? $per_work[ $h['src'] ] : 0;
+			if ( isset( $seen[ $key ] ) || $n >= self::PER_WORK || count( $out ) >= 14 ) {
+				return;
+			}
+			$p = WWBS_Library::passage( $h['pack'], $h['i'] );
+			if ( ! $p || '' === trim( $p['text'] ) || ( $out && $used + strlen( $p['text'] ) > $limit ) ) {
+				return;
+			}
+			$p['why']              = $why;
+			$p['score']            = round( $h['score'], 4 );
+			$out[]                 = $p;
+			$seen[ $key ]          = 1;
+			$used                 += strlen( $p['text'] );
+			$per_work[ $h['src'] ] = $n + 1;
+		};
+		$lists = array();
+		foreach ( array_slice( $refs, 0, 4 ) as $ref ) {
+			$lists[] = array_values( array_filter( WWBS_Library::by_ref( $ref, 12, 2 ), function ( $h ) { return $h['score'] >= 0.3; } ) );
+		}
+		for ( $i = 0; $i < 12; $i++ ) {
+			foreach ( $lists as $list ) {
+				if ( isset( $list[ $i ] ) ) {
+					$take( $list[ $i ], 'verses', $budget * 0.66 );
+				}
+			}
+		}
+		$text  = trim( $question . ' ' . implode( ' ', $words ) );
+		$count = count( array_unique( WWBS_Text::tokenize( $text ) ) );
+		// The passages suggested lead; word matches are looser, so only a few are added when the passages gave plenty.
+		$room = count( $out ) >= 4 ? 3 : 8;
+		$from = count( $out );
+		foreach ( $count ? WWBS_Library::by_words( $text, 60, true ) : array() as $h ) {
+			if ( $used >= $budget * 0.95 || count( $out ) - $from >= $room ) {
+				break;
+			}
+			$take( $h, 'words', $budget );
+		}
+		return $out;
+	}
+
 	// Characters of source text to send, by length (about 4 characters a token).
 	const BUDGET   = array( 'short' => 16000, 'standard' => 32000, 'extended' => 60000 );
 	const PER_WORK = 2;

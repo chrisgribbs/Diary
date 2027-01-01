@@ -1,6 +1,6 @@
 <?php
 /**
- * The "Bible Study" panel in the WordPress dashboard (its own item in the side menu).
+ * The "WellWrite" panel in the WordPress dashboard (its own item in the side menu).
  *
  * It is laid out as the four steps to full use, shown across the top of every tab with what is done and what is
  * next: 1 install the library, 2 connect the AI, 3 choose who can use it, 4 add it to a page. "Get started" is the
@@ -35,7 +35,7 @@ class WWBS_Admin {
 	}
 
 	public static function menu() {
-		add_menu_page( 'Bible Study', 'Bible Study', 'manage_options', self::PAGE, array( __CLASS__, 'page' ), 'dashicons-book-alt', 58 );
+		add_menu_page( 'WellWrite', 'WellWrite', 'manage_options', self::PAGE, array( __CLASS__, 'page' ), 'dashicons-book-alt', 58 );
 	}
 	/** The panel's address, with anything extra for the query string. */
 	public static function url( $more = array() ) {
@@ -158,7 +158,7 @@ class WWBS_Admin {
 			$s['monthly_budget'] = max( 0, round( (float) ( isset( $in['monthly_budget'] ) ? $in['monthly_budget'] : 20 ), 2 ) );
 			update_option( 'wwbs_access_set', 1, false );   // step 3 is done once this has been looked at and saved
 			if ( 'courses' === $s['access'] && ! $s['courses'] ) {
-				self::notice( 'No course is ticked, so only administrators can use Bible study. Tick at least one course.', 'warning' );
+				self::notice( 'No course is ticked, so only administrators can use WellWrite. Tick at least one course.', 'warning' );
 			}
 		} elseif ( 'bibles' === $tab ) {
 			$akey = isset( $in['apibible_key'] ) ? trim( (string) $in['apibible_key'] ) : '';
@@ -174,7 +174,14 @@ class WWBS_Admin {
 				} else {
 					update_option( 'wwbs_apibible_key', $akey, false );
 					delete_transient( 'wwbs_ab_list' );
-					self::notice( 'API.Bible accepted the key. Now tick the versions to offer and save again.' );
+					$list = WWBS_ApiBible::available();
+					if ( ! is_wp_error( $list ) && $list && empty( $s['apibible'] ) ) {
+						$s['apibible'] = self::popular( $list );
+						unset( $in['apibible_shown'] );   // the ticks on the form are from before the key; keep the ones just chosen
+						self::notice( 'API.Bible accepted the key. ' . count( $s['apibible'] ) . ' versions are now offered to students (' . implode( ', ', array_map( function ( $v ) { return $v['abbr'] ? $v['abbr'] : $v['name']; }, $s['apibible'] ) ) . '). Change the ticks below if you wish.' );
+					} else {
+						self::notice( 'API.Bible accepted the key. Tick the versions to offer and save again.' );
+					}
 				}
 			}
 			if ( isset( $in['apibible_shown'] ) && WWBS_ApiBible::has_key() ) {
@@ -224,13 +231,13 @@ class WWBS_Admin {
 			wp_die( 'Not allowed.', 403 );
 		}
 		check_admin_referer( 'wwbs_make_page' );
-		$id = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Bible Study', 'post_content' => "<!-- wp:shortcode -->\n[wellwrite_bible_study]\n<!-- /wp:shortcode -->" ), true );
+		$id = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'WellWrite', 'post_content' => "<!-- wp:shortcode -->\n[wellwrite]\n<!-- /wp:shortcode -->" ), true );
 		delete_transient( 'wwbs_pages' );
 		self::$return = 'setup';
 		if ( is_wp_error( $id ) ) {
 			self::back( 'The page couldn’t be created: ' . $id->get_error_message(), 'error' );
 		}
-		self::back( 'A “Bible Study” page was created and published. Add it to your menu, or link to it from a course.' );
+		self::back( 'A “WellWrite” page was created and published. Add it to your menu, or link to it from a course.' );
 	}
 
 	/** "Check for updates now". */
@@ -253,7 +260,7 @@ class WWBS_Admin {
 		if ( ! is_array( $found ) ) {
 			global $wpdb;
 			$found = array();
-			$rows  = $wpdb->get_results( "SELECT ID, post_title, post_type FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type NOT IN ('revision','nav_menu_item') AND post_content LIKE '%[wellwrite\_bible\_study%' ORDER BY ID LIMIT 20" );
+			$rows  = $wpdb->get_results( "SELECT ID, post_title, post_type FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type NOT IN ('revision','nav_menu_item') AND ( post_content LIKE '%[wellwrite]%' OR post_content LIKE '%[wellwrite %' OR post_content LIKE '%[wellwrite\_bible\_study%' ) ORDER BY ID LIMIT 20" );
 			foreach ( (array) $rows as $r ) {
 				$type    = get_post_type_object( $r->post_type );
 				$found[] = array( 'id' => (int) $r->ID, 'title' => '' !== $r->post_title ? $r->post_title : '(no title)', 'type' => $type ? $type->labels->singular_name : $r->post_type );
@@ -265,15 +272,18 @@ class WWBS_Admin {
 
 	/** The four steps to full use, and whether each is done: [ key => [ n, label, done, tab ] ]. */
 	private static function steps() {
+		$s = wwbs_settings();
 		return array(
 			'library'  => array( 'n' => 1, 'label' => 'Install the library', 'done' => WWBS_Library::has_packs(), 'tab' => 'library' ),
 			'ai'       => array( 'n' => 2, 'label' => 'Connect the AI', 'done' => WWBS_OpenRouter::has_key(), 'tab' => 'ai' ),
 			'students' => array( 'n' => 3, 'label' => 'Choose who can use it', 'done' => (bool) get_option( 'wwbs_access_set' ), 'tab' => 'students' ),
 			'page'     => array( 'n' => 4, 'label' => 'Add it to a page', 'done' => (bool) self::pages(), 'tab' => 'setup' ),
+			// Not needed for full use (two Bibles are built in), so it never counts as "next".
+			'bibles'   => array( 'n' => 5, 'label' => 'More Bible versions', 'done' => WWBS_ApiBible::has_key() && ! empty( $s['apibible'] ), 'tab' => 'bibles', 'optional' => true ),
 		);
 	}
 
-	const TABS = array( 'setup' => 'Get started', 'library' => '1. Library', 'ai' => '2. AI', 'students' => '3. Students', 'bibles' => 'Bible versions', 'updates' => 'Updates' );
+	const TABS = array( 'setup' => 'Get started', 'library' => '1. Library', 'ai' => '2. AI', 'students' => '3. Students', 'bibles' => '5. Bible versions', 'updates' => 'Updates' );
 
 	private static function styles() {
 		?>
@@ -307,15 +317,15 @@ class WWBS_Admin {
 	private static function tracker( $steps ) {
 		$next = '';
 		foreach ( $steps as $k => $st ) {
-			if ( ! $st['done'] ) {
+			if ( ! $st['done'] && empty( $st['optional'] ) ) {
 				$next = $k;
 				break;
 			}
 		}
-		echo '<ol class="wwbs-steps" aria-label="Steps to set up Bible study">';
+		echo '<ol class="wwbs-steps" aria-label="Steps to set up WellWrite">';
 		foreach ( $steps as $k => $st ) {
 			$class = $st['done'] ? 'done' : ( $k === $next ? 'next' : '' );
-			$state = $st['done'] ? 'Done' : ( $k === $next ? 'Do this next' : 'To do' );
+			$state = $st['done'] ? 'Done' : ( $k === $next ? 'Do this next' : ( ! empty( $st['optional'] ) ? 'Optional' : 'To do' ) );
 			echo '<li class="' . esc_attr( $class ) . '"><a href="' . esc_url( self::url( array( 'tab' => $st['tab'] ) ) . ( 'page' === $k ? '#wwbs-step-page' : '' ) ) . '"><span class="n" aria-hidden="true">' . ( $st['done'] ? '✓' : (int) $st['n'] ) . '</span><span><strong>Step ' . (int) $st['n'] . ': ' . esc_html( $st['label'] ) . '</strong><small>' . esc_html( $state ) . '</small></span></a></li>';
 		}
 		echo '</ol>';
@@ -323,19 +333,19 @@ class WWBS_Admin {
 	}
 
 	private static function badge( $st, $is_next ) {
-		return '<span class="wwbs-badge ' . ( $st['done'] ? 'done' : ( $is_next ? 'next' : '' ) ) . '">' . ( $st['done'] ? '✓ Done' : ( $is_next ? 'Do this next' : 'To do' ) ) . '</span>';
+		return '<span class="wwbs-badge ' . ( $st['done'] ? 'done' : ( $is_next ? 'next' : '' ) ) . '">' . ( $st['done'] ? '✓ Done' : ( $is_next ? 'Do this next' : ( ! empty( $st['optional'] ) ? 'Optional' : 'To do' ) ) ) . '</span>';
 	}
 
 	/** At the foot of a step's tab: where to go now. */
 	private static function onward( $steps, $here ) {
 		foreach ( $steps as $k => $st ) {
-			if ( ! $st['done'] && $k !== $here ) {
+			if ( ! $st['done'] && $k !== $here && empty( $st['optional'] ) ) {
 				echo '<div class="wwbs-nextbar">' . ( $steps[ $here ]['done'] ? '<strong>Step ' . (int) $steps[ $here ]['n'] . ' is done.</strong> ' : '' ) . 'Next: <a class="button button-primary" style="margin-left:6px" href="' . esc_url( self::url( array( 'tab' => $st['tab'] ) ) . ( 'page' === $k ? '#wwbs-step-page' : '' ) ) . '">Step ' . (int) $st['n'] . ': ' . esc_html( $st['label'] ) . ' →</a></div>';
 				return;
 			}
 		}
-		if ( $steps[ $here ]['done'] ) {
-			echo '<div class="wwbs-nextbar"><strong>All four steps are done.</strong> Bible study is ready for students. <a href="' . esc_url( self::url() ) . '">Back to Get started</a></div>';
+		if ( $steps[ $here ]['done'] && empty( $steps[ $here ]['optional'] ) ) {
+			echo '<div class="wwbs-nextbar"><strong>All four steps are done.</strong> WellWrite is ready for students. <a href="' . esc_url( self::url() ) . '">Back to Get started</a></div>';
 		}
 	}
 
@@ -357,13 +367,13 @@ class WWBS_Admin {
 		$steps = self::steps();
 		$wait  = WWBS_Updater::waiting();
 		self::styles();
-		echo '<div class="wrap wwbs-panel"><h1>Bible Study</h1>';
+		echo '<div class="wrap wwbs-panel"><h1>WellWrite</h1>';
 		settings_errors( 'wwbs' );
 		if ( is_array( $wait ) && 'updates' !== $tab ) {
-			echo '<div class="notice notice-info inline"><p>Version ' . esc_html( $wait['version'] ) . ' of Bible Study is available. <a href="' . esc_url( self::url( array( 'tab' => 'updates' ) ) ) . '">See what’s new and update</a></p></div>';
+			echo '<div class="notice notice-info inline"><p>Version ' . esc_html( $wait['version'] ) . ' of WellWrite is available. <a href="' . esc_url( self::url( array( 'tab' => 'updates' ) ) ) . '">See what’s new and update</a></p></div>';
 		}
 		$next = self::tracker( $steps );
-		echo '<nav class="nav-tab-wrapper" aria-label="Bible Study settings">';
+		echo '<nav class="nav-tab-wrapper" aria-label="WellWrite settings">';
 		foreach ( self::TABS as $k => $label ) {
 			$mark = isset( $steps[ $k ] ) && $steps[ $k ]['done'] ? ' ✓' : ( 'updates' === $k && is_array( $wait ) ? ' •' : '' );
 			echo '<a class="nav-tab' . ( $k === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => $k ) ) ) . '"' . ( $k === $tab ? ' aria-current="page"' : '' ) . '>' . esc_html( $label . $mark ) . '</a>';
@@ -379,7 +389,7 @@ class WWBS_Admin {
 		$pages = self::pages();
 		$month = WWBS_Access::month();
 		$s     = wwbs_settings();
-		echo '<p class="wwbs-lead">' . ( $all ? '<strong>Bible study is ready for students.</strong> Everything below is set up; come back here to see how it’s going.' : 'Four steps make Bible study ready for your students. Do them in order; each one shows when it’s done.' ) . '</p>';
+		echo '<p class="wwbs-lead">' . ( $all ? '<strong>WellWrite is ready for students.</strong> The four steps are done; come back here to see how it’s going.' : 'Four steps make WellWrite ready for your students. Do them in order; each one shows when it’s done. Step 5 is optional.' ) . '</p>';
 
 		$st = $steps['library'];
 		echo '<div class="wwbs-step ' . ( $st['done'] ? 'done' : ( 'library' === $next ? 'next' : '' ) ) . '"><h2>Step 1: Install the library' . self::badge( $st, 'library' === $next ) . '</h2>';   // phpcs:ignore WordPress.Security.EscapeOutput
@@ -400,13 +410,13 @@ class WWBS_Admin {
 		$st  = $steps['students'];
 		$who = 'any' === $s['access'] ? 'anyone logged in to this site' : ( 'learndash' === $s['access'] ? 'anyone enrolled in a LearnDash course' : count( (array) $s['courses'] ) . ' chosen course' . ( 1 === count( (array) $s['courses'] ) ? '' : 's' ) );
 		echo '<div class="wwbs-step ' . ( $st['done'] ? 'done' : ( 'students' === $next ? 'next' : '' ) ) . '"><h2>Step 3: Choose who can use it' . self::badge( $st, 'students' === $next ) . '</h2>';   // phpcs:ignore WordPress.Security.EscapeOutput
-		echo '<p>Pick which students may use Bible study, how many studies each may write a day, and the most the site may spend on AI in a month.</p>';
+		echo '<p>Pick which students may use WellWrite, how many studies each may write a day, and the most the site may spend on AI in a month.</p>';
 		echo $st['done'] ? '<p>Open to ' . esc_html( $who ) . '; ' . (int) $s['studies_a_day'] . ' studies a day each; US$' . esc_html( number_format( (float) $s['monthly_budget'], 2 ) ) . ' a month. <a href="' . esc_url( self::url( array( 'tab' => 'students' ) ) ) . '">Change</a></p>' : '<p><a class="button ' . ( 'students' === $next ? 'button-primary' : '' ) . '" href="' . esc_url( self::url( array( 'tab' => 'students' ) ) ) . '">Go to step 3 →</a></p>';
 		echo '</div>';
 
 		$st = $steps['page'];
 		echo '<div id="wwbs-step-page" class="wwbs-step ' . ( $st['done'] ? 'done' : ( 'page' === $next ? 'next' : '' ) ) . '"><h2>Step 4: Add it to a page' . self::badge( $st, 'page' === $next ) . '</h2>';   // phpcs:ignore WordPress.Security.EscapeOutput
-		echo '<p>Students use Bible study wherever this shortcode is placed: <code>[wellwrite_bible_study]</code></p>';
+		echo '<p>Students use WellWrite wherever this shortcode is placed: <code>[wellwrite]</code></p>';
 		if ( $pages ) {
 			echo '<p>It is on:</p><ul style="list-style:disc;margin-left:20px">';
 			foreach ( $pages as $pg ) {
@@ -414,12 +424,18 @@ class WWBS_Admin {
 			}
 			echo '</ul>';
 		}
-		echo '<p><strong>The quick way:</strong> <a class="button ' . ( 'page' === $next ? 'button-primary' : '' ) . '" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=wwbs_make_page' ), 'wwbs_make_page' ) ) . '">Create a “Bible Study” page for me</a></p>';
-		echo '<p><strong>In a LearnDash lesson or topic:</strong> edit the lesson, add a “Shortcode” block, and paste <code>[wellwrite_bible_study]</code>. To open at a set passage: <code>[wellwrite_bible_study passage="John 15"]</code></p>';
+		echo '<p><strong>The quick way:</strong> <a class="button ' . ( 'page' === $next ? 'button-primary' : '' ) . '" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=wwbs_make_page' ), 'wwbs_make_page' ) ) . '">Create a “WellWrite” page for me</a></p>';
+		echo '<p><strong>In a LearnDash lesson or topic:</strong> edit the lesson, add a “Shortcode” block, and paste <code>[wellwrite]</code>. To open at a set passage: <code>[wellwrite passage="John 15"]</code></p>';
+		echo '</div>';
+
+		$st = $steps['bibles'];
+		echo '<div class="wwbs-step ' . ( $st['done'] ? 'done' : '' ) . '"><h2>Step 5: More Bible versions' . self::badge( $st, false ) . '</h2>';   // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '<p>The World English Bible and the King James Version are built in. To offer more (such as the NIV, ESV or NLT, depending on what API.Bible allows your key), connect a free API.Bible key.</p>';
+		echo $st['done'] ? '<p>Also offered: ' . esc_html( implode( ', ', array_map( function ( $v ) { return $v['abbr'] ? $v['abbr'] : $v['name']; }, (array) $s['apibible'] ) ) ) . '. <a href="' . esc_url( self::url( array( 'tab' => 'bibles' ) ) ) . '">Change</a></p>' : '<p><a class="button" href="' . esc_url( self::url( array( 'tab' => 'bibles' ) ) ) . '">Go to step 5 →</a></p>';
 		echo '</div>';
 
 		echo '<h2 style="margin-top:26px">Once it’s running</h2><div class="wwbs-step"><p><strong>This month:</strong> US$' . esc_html( number_format( $month['usd'], 2 ) ) . ' of AI over ' . esc_html( number_format_i18n( $month['requests'] ) ) . ' requests' . ( (float) $s['monthly_budget'] > 0 ? ', of a US$' . esc_html( number_format( (float) $s['monthly_budget'], 2 ) ) . ' budget' : '' ) . '.</p>';
-		echo '<p><strong>Optional:</strong> <a href="' . esc_url( self::url( array( 'tab' => 'bibles' ) ) ) . '">add more Bible versions</a> (the World English Bible and King James Version are built in). &nbsp; <a href="' . esc_url( self::url( array( 'tab' => 'updates' ) ) ) . '">Check for updates</a> (you have version ' . esc_html( WWBS_VERSION ) . ').</p></div>';
+		echo '<p><a href="' . esc_url( self::url( array( 'tab' => 'updates' ) ) ) . '">Check for updates</a> (you have version ' . esc_html( WWBS_VERSION ) . ').</p></div>';
 	}
 
 	// ---------- Step 1 ----------
@@ -516,7 +532,7 @@ class WWBS_Admin {
 		$courses = $ld ? get_posts( array( 'post_type' => 'sfwd-courses', 'numberposts' => 300, 'orderby' => 'title', 'order' => 'ASC', 'post_status' => 'publish' ) ) : array();
 		$month   = WWBS_Access::month();
 		echo '<h2>Step 3: Choose who can use it' . self::badge( $steps['students'], 'students' === $next ) . '</h2>';   // phpcs:ignore WordPress.Security.EscapeOutput
-		echo '<p class="wwbs-lead">Students must always be logged in. Choose which of them may use Bible study and how much AI each may use, then press <strong>Save</strong>' . ( $steps['students']['done'] ? '.' : ' to finish this step (the choices already filled in are sensible ones to start with).' ) . '</p>';
+		echo '<p class="wwbs-lead">Students must always be logged in. Choose which of them may use WellWrite and how much AI each may use, then press <strong>Save</strong>' . ( $steps['students']['done'] ? '.' : ' to finish this step (the choices already filled in are sensible ones to start with).' ) . '</p>';
 		self::form_open( 'students' );
 		echo '<table class="form-table" role="presentation"><tr><th scope="row">Who</th><td>';
 		echo '<label style="display:block;margin-bottom:4px"><input type="radio" name="access" value="any" ' . checked( $s['access'], 'any', false ) . '> Anyone logged in to this site</label>';
@@ -540,14 +556,30 @@ class WWBS_Admin {
 	}
 
 	// ---------- optional ----------
-	private static function tab_bibles() {
+	/** The versions most people ask for, in order; the first eight this key may show are ticked to begin with. */
+	const POPULAR = array( 'NIV', 'ESV', 'NLT', 'NKJV', 'NASB', 'CSB', 'BSB', 'NRSV', 'MSG', 'AMP', 'ASV', 'LSV', 'FBV' );
+
+	private static function popular( $list ) {
+		$picks = array();
+		foreach ( self::POPULAR as $want ) {
+			foreach ( $list as $v ) {
+				if ( preg_replace( '/\d+$/', '', strtoupper( (string) $v['abbr'] ) ) === $want ) {
+					$picks[] = $v;
+					break;
+				}
+			}
+		}
+		return array_slice( $picks ? $picks : $list, 0, $picks ? 8 : 6 );
+	}
+
+	private static function tab_bibles( $steps ) {
 		$s      = wwbs_settings();
 		$ab_key = WWBS_ApiBible::has_key();
 		$list   = $ab_key ? WWBS_ApiBible::available() : array();
 		$picks  = wp_list_pluck( (array) $s['apibible'], 'id' );
-		echo '<h2>Bible versions <span class="wwbs-badge">Optional</span></h2>';
-		echo '<p class="wwbs-lead"><strong>Built in and ready:</strong> the World English Bible and the King James Version. You don’t need to do anything here unless you want more.</p>';
-		echo '<div class="wwbs-step"><h2>To add more versions</h2><ol style="margin-left:18px"><li>Register this site at <a href="https://api.bible" target="_blank" rel="noopener">api.bible</a> (their free plan is for non-commercial sites) and copy the API key they give you.</li><li>Paste the key below and press Save.</li><li>Tick the versions to offer and press Save again. Some need their publisher’s approval at API.Bible first.</li></ol><p class="description">Studies always quote the World English Bible, so no copyrighted Bible text is sent to the AI.</p></div>';
+		echo '<h2>Step 5: More Bible versions' . self::badge( $steps['bibles'], false ) . '</h2>';   // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '<p class="wwbs-lead"><strong>Built in and ready:</strong> the World English Bible and the King James Version. More versions come from API.Bible, the service WellWrite’s app uses; which ones you may show is set by API.Bible and the publishers, not by this plugin.</p>';
+		echo '<div class="wwbs-step ' . ( $steps['bibles']['done'] ? 'done' : '' ) . '"><h2>' . ( $steps['bibles']['done'] ? '✓ More versions are being offered' : 'How to add more versions' ) . '</h2><ol style="margin-left:18px"><li>Log in at <a href="https://api.bible" target="_blank" rel="noopener">api.bible</a> and add an app for this website (the free plan is for non-commercial sites, which a free course is). Copy its API key. Each site needs its own: the app’s key can’t be shared with it.</li><li>Paste the key below and press <strong>Save</strong>. The popular versions your key may show are ticked for you.</li><li>Change the ticks if you wish and press Save again. Students then choose a version above the Bible text.</li></ol><p class="description">A version missing from the list needs requesting or approving in your API.Bible account first. Studies always quote the World English Bible, so no copyrighted Bible text is ever sent to the AI.</p></div>';
 		self::form_open( 'bibles' );
 		echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="wwbs-ab">API.Bible key</label></th><td>';
 		if ( defined( 'WWBS_APIBIBLE_KEY' ) && WWBS_APIBIBLE_KEY ) {
@@ -600,7 +632,7 @@ class WWBS_Admin {
 		echo $can ? '<p><a class="button" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=wwbs_check_updates' ), 'wwbs_check_updates' ) ) . '">Check for updates now</a> <span class="description" style="margin-left:8px">WordPress also checks by itself about twice a day.</span></p>' : '';
 		echo '</div>';
 		self::form_open( 'updates' );
-		echo '<table class="form-table" role="presentation"><tr><th scope="row">Automatic updates</th><td><label><input type="checkbox" name="auto_update" value="1" ' . checked( WWBS_Updater::auto(), true, false ) . '> Install new versions of Bible Study automatically</label><p class="description">WordPress then updates it in the background, usually within a day of a new version. Leave this off to update by hand with the button above.</p></td></tr></table>';
+		echo '<table class="form-table" role="presentation"><tr><th scope="row">Automatic updates</th><td><label><input type="checkbox" name="auto_update" value="1" ' . checked( WWBS_Updater::auto(), true, false ) . '> Install new versions of WellWrite automatically</label><p class="description">WordPress then updates it in the background, usually within a day of a new version. Leave this off to update by hand with the button above.</p></td></tr></table>';
 		self::form_close();
 	}
 }
