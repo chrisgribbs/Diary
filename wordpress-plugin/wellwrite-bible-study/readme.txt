@@ -3,7 +3,7 @@ Contributors: chrisgribble
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.6.0
+Stable tag: 0.6.1
 License: MIT
 
 A Bible reader, a library of free commentaries, and AI-written studies drawn only from that library, for logged-in students.
@@ -21,6 +21,9 @@ What is sent to the AI service (OpenRouter): the passage in the World English Bi
 Bible text: World English Bible and King James Version (public domain). Library: public-domain works, each credited where it is shown, and Tyndale Open Study Notes and Tyndale Open Bible Dictionary (CC BY-SA 4.0).
 
 == Changelog ==
+
+= 0.6.1 =
+* Coming back to the page on My studies or AI search no longer shows an empty panel.
 
 = 0.6.0 =
 * Commentaries: what is written on your verses comes first, and anything about the wider chapter is listed separately under its own heading.

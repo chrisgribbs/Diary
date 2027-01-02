@@ -644,6 +644,8 @@
   S.ready = true;
   drawTabs();
   loadChapter();
+  // loadChapter only draws the tabs that follow the passage; the others need drawing when the page opens on them.
+  if (!panel.firstChild) drawPanel();
   root.appendChild(h('details', { class: 'wwbs-guide' }, [h('summary', { text: 'How to use WellWrite' }), h('ol', null, [
     'Choose a Bible version, then open your passage: type it in the “Go to” box, or pick the book and chapter.',
     'Read what comes before and after it.',
