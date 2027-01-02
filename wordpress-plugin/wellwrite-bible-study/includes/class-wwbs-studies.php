@@ -4,7 +4,8 @@
  *
  * A study is written in four steps: find what the commentaries say on the passage (several works together), ask
  * the AI to write only from those extracts, check what it wrote against them, and save it with its sources so
- * every claim can be traced. Studies belong to the student who wrote them; nobody else can open them.
+ * every claim can be traced. Students can open only their own studies. The site's
+ * administrators can read all of them in the Student records tab (see WWBS_Activity).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

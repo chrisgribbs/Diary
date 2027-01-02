@@ -24,6 +24,8 @@ Both print the sources chosen for each passage; the lists must match. `tests/moc
 
 **AI search** (0.4.0): a question or topic with no passage. The AI first suggests where in the Bible to look (its only use of its own knowledge; every reference is checked to exist), the library supplies what is said on those passages plus keyword matches, and the answer is written from those extracts alone.
 
+**Corrected references** (0.6.0): `corrections.json` puts right misread references in the library packs and ties long chapters to the verses each part discusses. It is made by `node scripts/library/corrections.js <unpacked packs> wordpress-plugin/corrections.json` and applied after each pack loads and after an update. The app reads the same packs without it, so the two lists of sources can now differ. `tests/commentary.php` checks it.
+
 Not in the plugin yet: search by meaning (embeddings), bookmarks, audio.
 
 ## Releasing a new version

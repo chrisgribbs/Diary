@@ -27,6 +27,30 @@ class WWBS_Refs {
 		return $d['books'];
 	}
 
+	/** The last verse of a chapter (0 if there is no such chapter). */
+	public static function last_verse( $b, $c ) {
+		$books = self::books();
+		return isset( $books[ $b ]['verses'][ $c - 1 ] ) ? (int) $books[ $b ]['verses'][ $c - 1 ] : 0;
+	}
+
+	/**
+	 * A reference kept inside the Bible: one that starts past the end of its chapter is refused (null), and one that
+	 * only ends past it is brought back to the last verse. One verse over is let through, because some translations
+	 * number the end of a chapter differently (3 John has 15 verses in some, 14 in others).
+	 */
+	public static function inside( $r ) {
+		$r  = self::norm( $r );
+		$n1 = self::last_verse( $r[0], $r[1] );
+		$n2 = self::last_verse( $r[0], $r[3] );
+		if ( ! $n1 || ! $n2 || $r[3] < $r[1] || $r[2] > $n1 + 1 ) {
+			return null;
+		}
+		if ( $r[4] > $n2 + 1 ) {
+			$r[4] = $n2;
+		}
+		return $r;
+	}
+
 	public static function book_name( $b ) {
 		$books = self::books();
 		return isset( $books[ $b ] ) ? $books[ $b ]['name'] : '?';
@@ -172,7 +196,7 @@ class WWBS_Refs {
 		$c     = self::num( $m[2] );
 		// "Jude 5", "Philemon 4-7": in a book of one chapter, a lone number is a verse.
 		if ( 1 === $books[ $b ]['chapters'] && empty( $m[3] ) && $c > 1 && $c <= 200 ) {
-			return array( $b, 1, $c, 1, $c );
+			return self::inside( array( $b, 1, $c, 1, $c ) );
 		}
 		if ( ! $c || $c > $books[ $b ]['chapters'] ) {
 			return null;
@@ -194,7 +218,7 @@ class WWBS_Refs {
 			$c2 = $c;
 			$v2 = $v;
 		}
-		return array( $b, $c, $v, $c2, $v2 );
+		return self::inside( array( $b, $c, $v, $c2, $v2 ) );
 	}
 
 	/** A reference sent by the page ([b, c1, v1, c2, v2] of whole numbers, inside the Bible) made safe, or null. */
@@ -217,7 +241,7 @@ class WWBS_Refs {
 		if ( $r[3] - $r[1] > 2 ) {
 			return null;   // a study is on a passage, not a whole book
 		}
-		return $r;
+		return self::inside( $r );
 	}
 
 	/**

@@ -3,7 +3,7 @@ Contributors: chrisgribble
 Requires at least: 5.9
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.5.0
+Stable tag: 0.6.0
 License: MIT
 
 A Bible reader, a library of free commentaries, and AI-written studies drawn only from that library, for logged-in students.
@@ -21,6 +21,15 @@ What is sent to the AI service (OpenRouter): the passage in the World English Bi
 Bible text: World English Bible and King James Version (public domain). Library: public-domain works, each credited where it is shown, and Tyndale Open Study Notes and Tyndale Open Bible Dictionary (CC BY-SA 4.0).
 
 == Changelog ==
+
+= 0.6.0 =
+* Commentaries: what is written on your verses comes first, and anything about the wider chapter is listed separately under its own heading.
+* Misread references in the scanned books are put right (for example, F. B. Meyer on John 10:19–30 was shown as 10:19–80), and long chapters are now matched to the verses each part discusses. This happens by itself when the plugin updates; the library doesn’t need to be installed again.
+* Scanned books: words split at the end of a line are joined, and a note says a few words may have been misread.
+* A reference that isn’t in the Bible is refused with the number of verses in the chapter. A passage that runs into the next chapter says so, with a button to go on.
+* A Bible version that is built in is no longer offered twice, and the list shows each version’s full name.
+* Clearer privacy wording: what is recorded and who can read it. “Delete” is now “Remove from my list”, because the record is kept.
+* A short “How to use WellWrite” guide, including how to cite a source and how to treat what AI writes.
 
 = 0.5.0 =
 * Student records: everything each logged-in student reads, searches for, asks and writes is recorded with the date and time. View it by student, action, course and date in the new Student records tab, open any study in full, and download it as a spreadsheet.

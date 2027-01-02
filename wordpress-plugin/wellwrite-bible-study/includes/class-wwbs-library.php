@@ -22,6 +22,9 @@ class WWBS_Library {
 	private static $packs = null;
 	private static $files = array();
 
+	// Works read from scans of printed books, where a few words may have been misread.
+	const SCANNED = array( 'meyer', 'hastings', 'edersheim' );
+
 	public static function table( $name ) {
 		global $wpdb;
 		return $wpdb->prefix . 'wwbs_' . $name;
@@ -127,6 +130,48 @@ class WWBS_Library {
 		update_option( 'wwbs_db_version', WWBS_DB_VERSION );
 	}
 
+	/**
+	 * Put right the references known to be misread in the library (data/corrections.json, made by the app's
+	 * scripts/library/corrections.js). Each entry is used only if the passage still has the faulty heading, so this can
+	 * be run again safely. Returns how many headings it changed. Called after a pack is loaded, and once after the plugin is updated.
+	 */
+	public static function correct( $only = '' ) {
+		global $wpdb;
+		$all = json_decode( (string) @file_get_contents( WWBS_DIR . 'data/corrections.json' ), true );
+		$n   = 0;
+		foreach ( is_array( $all ) ? $all : array() as $pack => $list ) {
+			if ( ( '' !== $only && $only !== $pack ) || ! $list ) {
+				continue;
+			}
+			$now = array();
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT idx, section FROM ' . self::table( 'passages' ) . ' WHERE pack = %s AND idx IN (' . implode( ',', array_map( 'intval', array_keys( $list ) ) ) . ')', $pack ), ARRAY_A ) as $row ) {   // phpcs:ignore WordPress.DB.PreparedSQL
+				$now[ (int) $row['idx'] ] = $row['section'];
+			}
+			foreach ( $list as $i => $fix ) {
+				if ( ! isset( $now[ $i ] ) || $now[ $i ] !== $fix['was'] ) {
+					continue;
+				}
+				$wpdb->delete( self::table( 'refs' ), array( 'pack' => $pack, 'idx' => (int) $i ) );
+				foreach ( $fix['refs'] as $r ) {
+					$r = WWBS_Refs::norm( $r );
+					$wpdb->insert( self::table( 'refs' ), array( 'pack' => $pack, 'idx' => (int) $i, 'book' => $r[0], 'c1' => $r[1], 'v1' => $r[2], 'c2' => $r[3], 'v2' => $r[4], 'lo' => WWBS_Refs::lo( $r ), 'hi' => WWBS_Refs::hi( $r ) ) );
+				}
+				if ( $fix['section'] !== $fix['was'] ) {
+					$wpdb->update( self::table( 'passages' ), array( 'section' => $fix['section'] ), array( 'pack' => $pack, 'idx' => (int) $i ) );
+					$n++;
+				}
+			}
+		}
+		return $n;
+	}
+
+	/** A scanned page's words, with words split at a line's end and sentences split at a page's end joined again. */
+	private static function tidy( $t ) {
+		$t = preg_replace( '/(?<=[a-z]{2})- (?=[a-z]{2})(?!(?:and|or|to|nor|but|as|in|of|the)\b)/', '', $t );
+		$t = preg_replace( '/(?<=[a-z,;])[ \t]*\n\n(?=[a-z])/', ' ', $t );
+		return preg_replace( '/\bete\./', 'etc.', $t );
+	}
+
 	/** Where the packs' text files live (not for visitors: the folder refuses direct requests where the server allows). */
 	public static function dir() {
 		$up = wp_upload_dir();
@@ -213,7 +258,8 @@ class WWBS_Library {
 			'year'     => (int) $g( 'year' ),
 			'section'  => (string) $row['section'],
 			'category' => $row['cat'],
-			'text'     => $text,
+			'text'     => in_array( $row['src'], self::SCANNED, true ) ? self::tidy( $text ) : $text,
+			'scanned'  => in_array( $row['src'], self::SCANNED, true ),
 			'licence'  => (string) $g( 'licence' ),
 			'credit'   => (string) $g( 'credit' ),
 			'url'      => $row['url'] ? $row['url'] : (string) $g( 'url' ),
@@ -225,10 +271,14 @@ class WWBS_Library {
 		return preg_match( '/^([a-z][a-z0-9-]*):(\d+)$/', (string) $id, $m ) ? self::passage( $m[1], (int) $m[2] ) : null;
 	}
 
-	/** Passages tagged with verses in the passage being studied, closest first: [ { pack, i, score, src, cat } ]. */
+	/**
+	 * Passages tagged with verses in the passage being studied, closest first: [ { pack, i, score, src, cat, wide } ].
+	 * 'wide' marks one that is about a whole chapter or more, of which the passage being studied is only a part.
+	 */
 	public static function by_ref( $passage, $limit = 60, $per_work = 8 ) {
 		global $wpdb;
 		$q    = WWBS_Refs::norm( $passage );
+		$few  = $q[2] && $q[1] === $q[3];   // some verses of a chapter, rather than the whole of it
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				'SELECT r.pack, r.idx, r.c1, r.v1, r.c2, r.v2, p.src, p.cat FROM ' . self::table( 'refs' ) . ' r JOIN ' . self::table( 'passages' ) . ' p ON p.pack = r.pack AND p.idx = r.idx WHERE r.book = %d AND r.lo <= %d AND r.hi >= %d',
@@ -240,10 +290,13 @@ class WWBS_Library {
 		);
 		$best = array();
 		foreach ( (array) $rows as $row ) {
-			$score = WWBS_Refs::closeness( array( $q[0], (int) $row['c1'], (int) $row['v1'], (int) $row['c2'], (int) $row['v2'] ), $q );
+			$ref   = array( $q[0], (int) $row['c1'], (int) $row['v1'], (int) $row['c2'], (int) $row['v2'] );
+			$score = WWBS_Refs::closeness( $ref, $q );
+			$span  = $ref[1] === $ref[3] && ! $ref[2] ? WWBS_Refs::last_verse( $q[0], $ref[1] ) : WWBS_Refs::span( $ref );
+			$wide  = $few ? ( ! $ref[2] || $ref[1] !== $ref[3] || $span > max( 30, 3 * WWBS_Refs::span( $q ) ) ) : $ref[3] - $ref[1] > 1;
 			$k     = $row['pack'] . ':' . $row['idx'];
 			if ( $score > 0 && ( ! isset( $best[ $k ] ) || $score > $best[ $k ]['score'] ) ) {
-				$best[ $k ] = array( 'pack' => $row['pack'], 'i' => (int) $row['idx'], 'score' => $score, 'src' => $row['src'], 'cat' => $row['cat'] );
+				$best[ $k ] = array( 'pack' => $row['pack'], 'i' => (int) $row['idx'], 'score' => $score, 'src' => $row['src'], 'cat' => $row['cat'], 'wide' => $wide );
 			}
 		}
 		$out = array_values( $best );

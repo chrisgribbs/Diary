@@ -16,7 +16,7 @@ global $wpdb;
 foreach ( array( 'passages', 'refs', 'terms' ) as $wwbs_t ) {
 	$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'wwbs_' . $wwbs_t );   // phpcs:ignore WordPress.DB
 }
-foreach ( array( 'wwbs_settings', 'wwbs_packs', 'wwbs_import', 'wwbs_db_version', 'wwbs_openrouter_key', 'wwbs_apibible_key', 'wwbs_access_set' ) as $wwbs_o ) {
+foreach ( array( 'wwbs_settings', 'wwbs_packs', 'wwbs_import', 'wwbs_db_version', 'wwbs_openrouter_key', 'wwbs_apibible_key', 'wwbs_access_set', 'wwbs_corrected' ) as $wwbs_o ) {
 	delete_option( $wwbs_o );
 }
 delete_site_transient( 'wwbs_update_feed' );

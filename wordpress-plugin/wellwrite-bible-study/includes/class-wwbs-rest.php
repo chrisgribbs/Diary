@@ -67,9 +67,16 @@ class WWBS_Rest {
 	public static function ref( $req ) {
 		$r = WWBS_Refs::parse( (string) $req['text'] );
 		if ( ! $r ) {
+			// The chapter is real but the verse isn't: say how far the chapter goes.
+			if ( preg_match( '/^(.+?\d+)\s?[:.,]\s?\d/u', trim( (string) $req['text'] ), $m ) ) {
+				$ch = WWBS_Refs::parse( $m[1] );
+				if ( $ch && ! $ch[2] ) {
+					return self::bad( WWBS_Refs::label( $ch ) . ' has ' . WWBS_Refs::last_verse( $ch[0], $ch[1] ) . ' verses. Check the verse number.' );
+				}
+			}
 			return self::bad( 'That reference wasn’t recognised. Try something like “Matthew 11:28–30”.' );
 		}
-		return array( 'ref' => $r, 'label' => WWBS_Refs::label( $r ) );
+		return array( 'ref' => $r, 'label' => WWBS_Refs::label( $r ), 'last' => WWBS_Refs::last_verse( $r[0], $r[1] ) );
 	}
 
 	public static function chapter( $req ) {
@@ -82,6 +89,7 @@ class WWBS_Rest {
 		}
 		$out = array( 'b' => $b, 'c' => $c, 'label' => WWBS_Refs::label( array( $b, $c, 0, $c, 0 ) ), 'copyright' => '', 'fums' => '' );
 		if ( isset( WWBS_Bible::BUILT_IN[ $v ] ) ) {
+			$out['copyright'] = WWBS_Bible::BUILT_IN[ $v ]['name'] . '. Public domain.';
 			$out['v']      = $v;
 			$out['blocks'] = WWBS_Bible::chapter( $v, $b, $c );
 			WWBS_Activity::log( 'read', $out['label'] . ' (' . WWBS_Bible::BUILT_IN[ $v ]['abbr'] . ')', array(), 0, 10 * MINUTE_IN_SECONDS );
@@ -117,8 +125,12 @@ class WWBS_Rest {
 
 	private static function listed( $hits ) {
 		$out = array();
+		$wide = array();
+		foreach ( $hits as $h ) {
+			$wide[ $h['pack'] . ':' . $h['i'] ] = ! empty( $h['wide'] );
+		}
 		foreach ( WWBS_Library::passages( $hits ) as $p ) {
-			$out[] = array( 'id' => $p['id'], 'author' => $p['author'], 'work' => $p['work'], 'year' => $p['year'], 'section' => $p['section'], 'category' => $p['category'], 'snippet' => self::snippet( $p['text'] ), 'length' => mb_strlen( $p['text'] ) );
+			$out[] = array( 'wide' => ! empty( $wide[ $p['id'] ] ), 'id' => $p['id'], 'author' => $p['author'], 'work' => $p['work'], 'year' => $p['year'], 'section' => $p['section'], 'category' => $p['category'], 'snippet' => self::snippet( $p['text'] ), 'length' => mb_strlen( $p['text'] ) );
 		}
 		return $out;
 	}
@@ -128,7 +140,41 @@ class WWBS_Rest {
 		if ( ! $ref ) {
 			return self::bad( 'That passage isn’t in the Bible.', 404 );
 		}
-		$items = self::listed( WWBS_Library::by_ref( $ref, 80, 6 ) );
+		// What is about these verses first. Then the wider chapter: a few from each work, and of those the parts that
+		// share the passage's own words, so a long chapter's opening pages don't stand in for the part that matters.
+		$near = array();
+		$wide = array();
+		foreach ( WWBS_Library::by_ref( $ref, 400, 60 ) as $h ) {
+			$k = $h['pack'] . $h['src'];
+			if ( $h['wide'] ) {
+				$wide[] = $h;
+			} elseif ( ( isset( $near[ $k ] ) ? count( $near[ $k ] ) : 0 ) < 6 ) {
+				$near[ $k ][] = $h;
+			}
+		}
+		$hits = $near ? call_user_func_array( 'array_merge', array_values( $near ) ) : array();
+		usort( $hits, function ( $a, $b ) { return $a['score'] === $b['score'] ? ( $a['i'] - $b['i'] ) : ( $b['score'] > $a['score'] ? 1 : -1 ); } );
+		if ( $wide ) {
+			$p     = WWBS_Bible::passage( $ref );
+			$words = array();
+			foreach ( WWBS_Library::by_words( $p['passageText'], 600 ) as $h ) {
+				$words[ $h['pack'] . ':' . $h['i'] ] = $h['score'];
+			}
+			foreach ( $wide as $n => $h ) {
+				$k                   = $h['pack'] . ':' . $h['i'];
+				$wide[ $n ]['words'] = isset( $words[ $k ] ) ? $words[ $k ] : 0;
+			}
+			usort( $wide, function ( $a, $b ) { return $a['words'] === $b['words'] ? ( $a['i'] - $b['i'] ) : ( $b['words'] > $a['words'] ? 1 : -1 ); } );
+			$per = array();
+			foreach ( $wide as $h ) {
+				$k         = $h['pack'] . $h['src'];
+				$per[ $k ] = isset( $per[ $k ] ) ? $per[ $k ] + 1 : 1;
+				if ( $per[ $k ] <= 2 ) {
+					$hits[] = $h;
+				}
+			}
+		}
+		$items = self::listed( array_slice( $hits, 0, 80 ) );
 		if ( ! empty( $req['seen'] ) ) {   // the page says the student has the Commentaries tab in front of them
 			WWBS_Activity::log( 'commentary', 'Commentaries on ' . WWBS_Refs::label( $ref ), array( 'found' => count( $items ) ), 0, 10 * MINUTE_IN_SECONDS );
 		}

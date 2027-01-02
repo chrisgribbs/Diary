@@ -288,6 +288,8 @@ class WWBS_Importer {
 		if ( ! is_array( $meta ) ) {
 			return new WP_Error( 'wwbs_library', 'A library file couldn’t be read.' );
 		}
+		$fix  = json_decode( (string) @file_get_contents( WWBS_DIR . 'data/corrections.json' ), true );
+		$fix  = isset( $fix[ $pack ] ) ? $fix[ $pack ] : array();
 		$rows = array();
 		$refs = array();
 		$end  = min( count( $meta ), $s['pos'] + self::ROWS );
@@ -299,6 +301,12 @@ class WWBS_Importer {
 					continue;
 				}
 				$r      = WWBS_Refs::norm( $ref );
+				if ( ! isset( $fix[ $i ] ) ) {   // a misread reference that is put right below, in stage_finish
+					$r = WWBS_Refs::inside( $r );
+				}
+				if ( ! $r ) {
+					continue;
+				}
 				$refs[] = array( $pack, $i, $r[0], $r[1], $r[2], $r[3], $r[4], WWBS_Refs::lo( $r ), WWBS_Refs::hi( $r ) );
 			}
 		}
@@ -377,6 +385,7 @@ class WWBS_Importer {
 		$packs          = is_array( $packs ) ? $packs : array();
 		$packs[ $pack ] = array( 'name' => isset( $m['name'] ) ? (string) $m['name'] : $pack, 'about' => isset( $m['about'] ) ? (string) $m['about'] : '', 'version' => isset( $m['version'] ) ? $m['version'] : 1, 'count' => (int) $s['count'], 'sources' => $sources );
 		update_option( 'wwbs_packs', $packs, false );
+		WWBS_Library::correct( $pack );
 		$s['stage'] = 'next';
 		return 'ready';
 	}

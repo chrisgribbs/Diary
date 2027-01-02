@@ -19,14 +19,17 @@ class WWBS_Bible {
 
 	/** Every version a student can read: [ { id, name, abbr, builtin } ]. */
 	public static function versions() {
-		$out = array();
+		$out   = array();
+		$names = array();
 		foreach ( self::BUILT_IN as $id => $v ) {
+			$names[] = array( $v['name'], $v['abbr'] );
 			$out[] = array( 'id' => $id, 'name' => $v['name'], 'abbr' => $v['abbr'], 'builtin' => true );
 		}
 		if ( WWBS_ApiBible::has_key() ) {
 			$s = wwbs_settings();
 			foreach ( (array) $s['apibible'] as $v ) {
-				if ( ! empty( $v['id'] ) ) {
+				// A version already built in isn't offered twice.
+				if ( ! empty( $v['id'] ) && ! in_array( array( $v['name'], $v['abbr'] ), $names, true ) ) {
 					$out[] = array( 'id' => $v['id'], 'name' => $v['name'], 'abbr' => $v['abbr'], 'builtin' => false );
 				}
 			}

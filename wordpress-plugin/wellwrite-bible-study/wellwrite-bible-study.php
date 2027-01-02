@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       WellWrite
  * Description:       A Bible reader, a library of free commentaries and study guides, and AI-written studies drawn only from that library. For logged-in students; works with LearnDash. Add it to a page or lesson with [wellwrite].
- * Version:           0.5.0
+ * Version:           0.6.0
  * Requires at least: 5.9
  * Requires PHP:      7.4
  * Author:            Chris Gribble
@@ -15,10 +15,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WWBS_VERSION', '0.5.0' );
+define( 'WWBS_VERSION', '0.6.0' );
 define( 'WWBS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WWBS_URL', plugin_dir_url( __FILE__ ) );
 define( 'WWBS_DB_VERSION', '2' );
+define( 'WWBS_NOTICE', 'WellWrite keeps a record of the passages and commentaries you open, what you search for, and your AI studies and questions, with the date and time. This site’s administrators can read it, including studies you take off your list. Other students can’t. What you ask the AI goes to an outside AI service, without your name. Please leave out private details about yourself or anyone else.' );
 
 require_once WWBS_DIR . 'includes/class-wwbs-refs.php';
 require_once WWBS_DIR . 'includes/class-wwbs-text.php';
@@ -49,9 +50,12 @@ function wwbs_settings() {
 		'asks_a_day'     => 20,
 		'monthly_budget' => 20,     // US dollars; 0 means no cap
 		'apibible'       => array(), // chosen API.Bible versions: [ { id, name, abbr } ]
-		'record_notice'  => 'What you read, search for and write here is recorded for your training provider.',
+		'record_notice'  => WWBS_NOTICE,
 	);
 	$saved = get_option( 'wwbs_settings', array() );
+	if ( is_array( $saved ) && isset( $saved['record_notice'] ) && 'What you read, search for and write here is recorded for your training provider.' === $saved['record_notice'] ) {
+		unset( $saved['record_notice'] );   // the wording up to 0.5.0, never changed here: use the fuller one
+	}
 	return array_merge( $defaults, is_array( $saved ) ? $saved : array() );
 }
 
@@ -62,6 +66,10 @@ add_action(
 	function () {
 		if ( get_option( 'wwbs_db_version' ) !== WWBS_DB_VERSION ) {
 			WWBS_Library::create_tables();
+		}
+		if ( get_option( 'wwbs_corrected' ) !== WWBS_VERSION && WWBS_Library::has_packs() && ! WWBS_Importer::running() ) {
+			update_option( 'wwbs_corrected', WWBS_VERSION );   // first, so two visits at once don't both do it
+			WWBS_Library::correct();
 		}
 		WWBS_Rest::init();
 		WWBS_Admin::init();

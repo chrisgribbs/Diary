@@ -86,12 +86,12 @@
   // ---------- layout ----------
   var bookSel = h('select', { 'aria-label': 'Book', onchange: function () { go(+bookSel.value, 1); } }, C.books.map(function (b, i) { return h('option', { value: i, text: b.name }); }));
   var chapSel = h('select', { 'aria-label': 'Chapter', onchange: function () { go(S.b, +chapSel.value); } });
-  var verSel = h('select', { 'aria-label': 'Bible version', onchange: function () { S.v = verSel.value; remember('v', S.v); loadChapter(); saveState(); } }, C.versions.map(function (v) { return h('option', { value: v.id, text: v.abbr || v.name, title: v.name }); }));
+  var verSel = h('select', { class: 'wwbs-version', 'aria-label': 'Bible version', onchange: function () { S.v = verSel.value; remember('v', S.v); loadChapter(); saveState(); } }, C.versions.map(function (v) { return h('option', { value: v.id, text: v.abbr && v.abbr !== v.name ? v.abbr + ': ' + v.name : v.name }); }));
   var goBox = h('input', { type: 'search', placeholder: 'Go to… e.g. Rom 8:28', 'aria-label': 'Go to a passage', class: 'wwbs-go' });
   var goForm = h('form', { class: 'wwbs-goform', onsubmit: function (e) {
     e.preventDefault();
     if (!goBox.value.trim()) return;
-    api('/ref?' + qs({ text: goBox.value })).then(function (r) { goBox.value = ''; go(r.ref[0], r.ref[1], r.ref[2] ? [r.ref[2], r.ref[1] === r.ref[3] ? r.ref[4] : r.ref[2]] : null); }).catch(function (e2) { note(e2.message); });
+    api('/ref?' + qs({ text: goBox.value })).then(function (r) { goBox.value = ''; goRef(r.ref, r.last); }).catch(function (e2) { note(e2.message); });
   } }, [goBox, h('button', { type: 'submit', text: 'Go' })]);
   var noteEl = h('div', { class: 'wwbs-note', role: 'status' });
   function note(t) { noteEl.textContent = t || ''; if (t) setTimeout(function () { if (noteEl.textContent === t) noteEl.textContent = ''; }, 6000); }
@@ -156,8 +156,15 @@
     else if (c > C.books[b].chapters) { if (b === C.books.length - 1) return; b++; c = 1; }
     go(b, c);
   }
-  function go(b, c, sel) {
-    S.b = b; S.c = c; S.sel = sel || null;
+  /** Open a stored reference. One that runs into a later chapter opens to the end of its first, with a button to go on. */
+  function goRef(r, last) {
+    note('');
+    var on = r[3] > r[1];
+    last = last || (C.books[r[0]].verses || [])[r[1] - 1] || r[2];
+    go(r[0], r[1], r[2] ? [r[2], on ? Math.max(r[2], last) : r[4]] : null, on ? { c: r[1] + 1, to: r[3], v: r[4] } : null);
+  }
+  function go(b, c, sel, more) {
+    S.b = b; S.c = c; S.sel = sel || null; S.more = more || null;
     loadChapter(); saveState();
   }
   var fumsSession = Math.random().toString(16).slice(2, 18);
@@ -209,6 +216,7 @@
     var el = e.target.closest ? e.target.closest('.wwbs-v') : null;
     var v = el ? +el.getAttribute('data-v') : 0;
     if (!v) return;
+    S.more = null;
     if (!S.sel || S.sel[0] !== S.sel[1]) S.sel = [v, v];            // start a new choice
     else if (v === S.sel[0]) S.sel = null;                           // tap the same verse again: clear
     else S.sel = [Math.min(v, S.sel[0]), Math.max(v, S.sel[0])];     // second tap: the range between
@@ -228,6 +236,10 @@
       selBar.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'Whole chapter', onclick: function () { S.sel = null; paintSel(); drawSel(); drawPanel(); } }));
     } else {
       selBar.appendChild(h('span', { class: 'wwbs-hint', text: 'Tap a verse, then another, to choose a passage.' }));
+    }
+    if (S.more) {   // the passage goes on into the next chapter
+      var m = S.more, end = m.c === m.to ? m.v : 0, n = (C.books[S.b].verses || [])[m.c - 1] || end || 1;
+      selBar.appendChild(h('button', { type: 'button', class: 'wwbs-link', text: 'The passage goes on: ' + C.books[S.b].name.replace(/^Psalms$/, 'Psalm') + ' ' + m.c + (end ? ':1–' + end : ''), onclick: function () { go(S.b, m.c, [1, end || n], m.c < m.to ? { c: m.c + 1, to: m.to, v: m.v } : null); } }));
     }
     // What can be done with the passage, right where it is chosen.
     selBar.appendChild(h('span', { class: 'wwbs-do' }, [
@@ -255,7 +267,7 @@
   function passageItem(it) {
     var body = h('div', { class: 'wwbs-full' });
     var d = h('details', { class: 'wwbs-item' }, [
-      h('summary', null, [h('span', { class: 'wwbs-item-title', text: it.section || it.work }), h('span', { class: 'wwbs-snippet', text: it.snippet })]),
+      h('summary', null, [h('span', { class: 'wwbs-item-title', text: (it.section || it.work) + (it.parts > 1 ? ', extract ' + it.part + ' of ' + it.parts : '') }), h('span', { class: 'wwbs-snippet', text: it.snippet })]),
       body
     ]);
     d.addEventListener('toggle', function () {
@@ -272,7 +284,7 @@
   /** A paragraph of a commentary: its words as printed, with the bold some works mark their headwords in. */
   function para(t) { var p = h('p'); p.innerHTML = esc(t.trim()).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>'); return p; }
   function credit(p) {
-    return h('div', null, [p.caveat ? h('p', { class: 'wwbs-caveat' }, [h('strong', { text: 'A note on this source: ' }), p.caveat]) : null, creditLine(p)]);
+    return h('div', null, [p.scanned ? h('p', { class: 'wwbs-caveat', text: 'This was scanned from a printed book, so a few words or verse numbers may be misread. Open the Source to check the page before you quote it.' }) : null, p.caveat ? h('p', { class: 'wwbs-caveat' }, [h('strong', { text: 'A note on this source: ' }), p.caveat]) : null, creditLine(p)]);
   }
   function creditLine(p) {
     return h('p', { class: 'wwbs-credit' }, [p.credit || (p.author + ', ' + p.work + (p.year ? ' (' + p.year + ')' : '')), p.url ? ' ' : null, p.url ? h('a', { href: p.url, target: '_blank', rel: 'noopener', text: 'Source' }) : null]);
@@ -281,7 +293,10 @@
     var order = [], by = {};
     items.forEach(function (it) { var k = it.author + '|' + it.work; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(it); });
     return order.map(function (k) {
-      var first = by[k][0];
+      var first = by[k][0], seen = {};
+      // Several extracts of one long section carry the same heading: number them, so they don't look like repeats.
+      by[k].forEach(function (it) { var t = it.section || it.work; seen[t] = (seen[t] || 0) + 1; it.part = seen[t]; });
+      by[k].forEach(function (it) { it.parts = seen[it.section || it.work]; });
       return h('div', { class: 'wwbs-work' }, [h('h4', null, [first.author === 'Tyndale House Publishers' ? first.work : first.author + ', ', first.author === 'Tyndale House Publishers' ? null : h('em', { text: first.work }), first.year ? ' (' + first.year + ')' : '']), h('div', null, by[k].map(passageItem))]);
     });
   }
@@ -310,7 +325,14 @@
         if (seq !== commentSeq) return;
         clear(list).appendChild(h('h3', { text: 'On ' + res.label }));
         if (!res.items.length) list.appendChild(h('p', { class: 'wwbs-empty', text: S.sel ? 'No commentary in the library is tagged to these verses. Try the whole chapter, or search.' : 'No commentary in the library is tagged to this chapter. Try searching.' }));
-        grouped(res.items).forEach(function (g) { list.appendChild(g); });
+        var near = res.items.filter(function (it) { return !it.wide; }), wide = res.items.filter(function (it) { return it.wide; });
+        if (!near.length && wide.length) list.appendChild(h('p', { class: 'wwbs-empty', text: 'Nothing in the library is only about ' + (S.sel ? 'these verses' : 'this chapter') + '.' }));
+        grouped(near).forEach(function (g) { list.appendChild(g); });
+        if (wide.length) {
+          list.appendChild(h('h3', { class: 'wwbs-wide', text: S.sel ? 'On the wider chapter or book' : 'On more than this chapter' }));
+          list.appendChild(h('p', { class: 'wwbs-about', text: S.sel ? 'Useful for the setting. These may be mostly about other verses.' : 'Useful for the setting.' }));
+          grouped(wide).forEach(function (g) { list.appendChild(g); });
+        }
       }).catch(function (e) { if (seq === commentSeq) clear(list).appendChild(h('p', { class: 'wwbs-empty', text: e.message })); });
     }
     onVerses();
@@ -336,6 +358,7 @@
     } }, [
       h('h3', { text: 'AI search' }),
       h('p', { class: 'wwbs-about', text: 'Ask a question or name a topic. The AI finds what the commentaries in this library say about it and answers from those alone, with its sources listed so you can check them. If the library has nothing on it, you’ll be told so.' }),
+      h('p', { class: 'wwbs-about', text: 'The library is made up of Bible commentaries, a Bible dictionary and devotional classics. For church history, people’s lives or today’s issues, use other good sources.' }),
       h('label', { for: 'wwbs-askq', text: 'Your question or topic' }), q,
       h('div', { class: 'wwbs-actions' }, [h('button', { type: 'submit', class: 'wwbs-primary', disabled: none || S.writing, text: 'Search with AI' }), hintEl]),
       h('p', { class: 'wwbs-about', text: 'To study a particular passage instead, choose its verses in the Bible and press Study. To look through the commentaries yourself, use the search box under Commentaries.' })
@@ -531,14 +554,14 @@
     var names = Object.keys(works);
     panel.appendChild(h('div', { class: 'wwbs-studyhead' }, [
       h('button', { type: 'button', class: 'wwbs-link', text: search ? '‹ New search' : '‹ New study', onclick: function () { if (search) S.answer = null; else S.study = null; drawPanel(); } }),
-      h('button', { type: 'button', class: 'wwbs-link', text: 'Print', onclick: function () { document.body.classList.add('wwbs-printing'); window.print(); setTimeout(function () { document.body.classList.remove('wwbs-printing'); }, 500); } })
+      h('button', { type: 'button', class: 'wwbs-link', text: 'Print or save as PDF', onclick: function () { document.body.classList.add('wwbs-printing'); window.print(); setTimeout(function () { document.body.classList.remove('wwbs-printing'); }, 500); } })
     ]));
     var art = h('article', { class: 'wwbs-article' });
     art.appendChild(h('p', { class: 'wwbs-meta', text: (search ? '' : s.label + ' · ') + s.modeLabel + ' · ' + when(s.at) }));
     if (search) art.appendChild(h('p', { class: 'wwbs-q', text: s.label }));
     if (search && (s.looked || []).length) {
       art.appendChild(h('p', { class: 'wwbs-looked' }, [h('span', { text: 'Looked in the commentaries on: ' })].concat(s.looked.map(function (l) {
-        return h('button', { type: 'button', title: 'Open ' + l.label + ' in the Bible', text: l.label, onclick: function () { go(l.ref[0], l.ref[1], l.ref[2] ? [l.ref[2], l.ref[1] === l.ref[3] ? l.ref[4] : l.ref[2]] : null); if (S.narrow) show('bible'); } });
+        return h('button', { type: 'button', title: 'Open ' + l.label + ' in the Bible', text: l.label, onclick: function () { goRef(l.ref); if (S.narrow) show('bible'); } });
       }))));
     }
     art.appendChild(h('p', { class: 'wwbs-ai' }, [h('strong', { text: 'Written by AI' }), names.length ? ' from ' + (s.sources.length) + ' extracts of ' + names.join(', ') + ', and from nothing else. Tap a label like ' : ' from the Bible text alone. ', names.length ? h('span', { class: 'wwbs-tag', text: 'S1' }) : null, names.length ? ' to read the extract a statement rests on. AI can still misread a source, so check anything you rely on.' : 'AI can still be wrong, so weigh it against the passage.']));
@@ -591,15 +614,15 @@
     api('/studies').then(function (r) {
       S.left = r.left; clear(panel);
       panel.appendChild(h('h3', { text: 'My studies' }));
-      if (!r.items.length) { panel.appendChild(h('p', { class: 'wwbs-empty', text: 'Studies you write are kept here. Only you can see them.' })); return; }
+      if (!r.items.length) { panel.appendChild(h('p', { class: 'wwbs-empty', text: 'Studies you write are kept here. Other students can’t see them. This site’s administrators can.' })); return; }
       var ul = h('ul', { class: 'wwbs-mine' });
       r.items.forEach(function (it) {
         var li = h('li', null, [
           h('button', { type: 'button', class: 'wwbs-open', onclick: function () {
             api('/study/' + it.id + '?reopen=1').then(function (s) { if (s.mode === 'search') { S.answer = s; show('ask'); } else { S.study = s; show('study'); } }).catch(function (e) { note(e.message); });
           } }, [h('strong', { text: it.title || it.label }), h('span', { text: it.label + ' · ' + it.modeLabel + ' · ' + when(it.at) })]),
-          h('button', { type: 'button', class: 'wwbs-link', 'aria-label': 'Delete ' + (it.title || it.label), text: 'Delete', onclick: function () {
-            if (!window.confirm('Delete this study? This can’t be undone.')) return;
+          h('button', { type: 'button', class: 'wwbs-link', 'aria-label': 'Remove ' + (it.title || it.label) + ' from my list', text: 'Remove', onclick: function () {
+            if (!window.confirm('Remove this study from your list? You won’t be able to open it again. It stays in the record that this site’s administrators can read.')) return;
             api('/study/' + it.id, { method: 'DELETE' }).then(function () { if (S.study && S.study.id === it.id) S.study = null; if (S.answer && S.answer.id === it.id) S.answer = null; ul.removeChild(li); }).catch(function (e) { note(e.message); });
           } })
         ]);
@@ -612,7 +635,7 @@
   // Back where this student was last time (unless the page itself names a passage).
   var was = C.state;
   if (was && was.ref && !C.fixed && C.books[was.ref[0]]) {
-    S.b = was.ref[0]; S.c = was.ref[1]; S.sel = was.ref[2] ? [was.ref[2], was.ref[1] === was.ref[3] ? was.ref[4] : was.ref[2]] : null;
+    S.b = was.ref[0]; S.c = was.ref[1]; S.sel = was.ref[2] ? [was.ref[2], was.ref[1] === was.ref[3] ? was.ref[4] : was.ref[2]] : null; S.more = null;
   }
   if (was && !remember('v') && C.versions.some(function (x) { return x.id === was.v; })) { S.v = was.v; verSel.value = S.v; }
   backdrop();
@@ -621,6 +644,15 @@
   S.ready = true;
   drawTabs();
   loadChapter();
+  root.appendChild(h('details', { class: 'wwbs-guide' }, [h('summary', { text: 'How to use WellWrite' }), h('ol', null, [
+    'Choose a Bible version, then open your passage: type it in the “Go to” box, or pick the book and chapter.',
+    'Read what comes before and after it.',
+    'Tap the first verse you want, then the last. Open Commentaries to see what different writers say.',
+    'Compare at least two writers. Check who wrote each one and when, and open its Source link.',
+    'Write what you think the passage means, in your own words, before you ask the AI anything.',
+    'If you use Study or AI search, treat it as a helper that can be wrong. Open its sources and check what it says. It isn’t your answer to an assessment, so follow your course’s rules on using AI and say when you have used it.',
+    'To cite a commentary, give the writer, the title, the year and the passage. For example: F. B. Meyer, Through the Bible Day by Day (1914), on John 10:19–30, read in WellWrite.'
+  ].map(function (t) { return h('li', { text: t }); }))]));
   if (C.notice) root.appendChild(h('p', { class: 'wwbs-recorded', text: C.notice }));
   if (was && (was.study || was.answer) && !C.writing) {
     [['study', was.study], ['answer', was.answer]].forEach(function (pair) {

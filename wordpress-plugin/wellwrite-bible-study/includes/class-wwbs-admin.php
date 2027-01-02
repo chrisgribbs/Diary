@@ -194,7 +194,7 @@ class WWBS_Admin {
 				}
 			}
 		} elseif ( 'records' === $tab ) {
-			$s['record_notice'] = isset( $in['record_notice'] ) ? sanitize_text_field( mb_substr( (string) $in['record_notice'], 0, 300 ) ) : '';
+			$s['record_notice'] = isset( $in['record_notice'] ) ? sanitize_text_field( mb_substr( (string) $in['record_notice'], 0, 600 ) ) : '';
 		} elseif ( 'updates' === $tab ) {
 			WWBS_Updater::set_auto( ! empty( $in['auto_update'] ) );
 		} else {
@@ -784,7 +784,7 @@ class WWBS_Admin {
 
 		echo '<h3 style="margin-top:28px">Telling students</h3>';
 		self::form_open( 'records' );
-		echo '<p><label for="wwbs-notice">This line is shown to students under the Bible and studies, so they know a record is kept. Leave it empty to show nothing.</label></p><p><input type="text" id="wwbs-notice" name="record_notice" class="large-text" maxlength="300" value="' . esc_attr( $s['record_notice'] ) . '"></p>';
+		echo '<p><label for="wwbs-notice">This line is shown to students under the Bible and studies, so they know a record is kept. Leave it empty to show nothing.</label></p><p><input type="text" id="wwbs-notice" name="record_notice" class="large-text" maxlength="600" value="' . esc_attr( $s['record_notice'] ) . '"></p>';
 		self::form_close();
 	}
 }

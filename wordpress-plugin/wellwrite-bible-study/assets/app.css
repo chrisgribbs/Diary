@@ -31,7 +31,7 @@
   outline: 2px solid var(--wwbs-accent); outline-offset: 2px;
 }
 .wwbs .wwbs-primary { background: var(--wwbs-accent); border-color: var(--wwbs-accent); color: #fff; font-weight: 600; }
-.wwbs .wwbs-primary:hover { background: #3f578c; }
+.wwbs .wwbs-primary:hover { background: var(--wwbs-accent); filter: brightness(0.88); }
 .wwbs .wwbs-link { border: 0; padding: 4px 6px; min-height: 0; color: var(--wwbs-accent); text-decoration: underline; }
 .wwbs .wwbs-link:hover { background: transparent; text-decoration: none; }
 .wwbs-hint, .wwbs-about, .wwbs-empty, .wwbs-meta, .wwbs-credit, .wwbs-copyright { font-size: 0.9em; opacity: 0.8; }
@@ -100,6 +100,12 @@
 .wwbs-reading > summary { cursor: pointer; font-weight: 600; }
 .wwbs-reading ul { margin: 8px 0 4px 1.1em; padding: 0; }
 .wwbs-reading li { margin: 0 0 4px; }
+.wwbs .wwbs-version { width: 7.5em; text-overflow: ellipsis; }
+.wwbs-wide { margin-top: 1.6em !important; padding-top: 12px; border-top: 1px solid var(--wwbs-line); }
+.wwbs-guide { margin: 18px 0 0; }
+.wwbs-guide > summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.wwbs-guide ol { margin: 4px 0 0; padding-left: 1.5em; }
+.wwbs-guide li { margin: 0 0 6px; }
 .wwbs-recorded { font-size: 0.82em; opacity: 0.75; margin: 18px 0 0; padding-top: 8px; border-top: 1px solid var(--wwbs-line); }
 .wwbs-studyhead { display: flex; justify-content: space-between; }
 .wwbs-ai { padding: 10px 12px; border-left: 4px solid var(--wwbs-accent); background: var(--wwbs-soft); font-size: 0.92em; }
