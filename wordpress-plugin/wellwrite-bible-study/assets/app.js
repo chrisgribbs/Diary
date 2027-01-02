@@ -91,7 +91,7 @@
   var goForm = h('form', { class: 'wwbs-goform', onsubmit: function (e) {
     e.preventDefault();
     if (!goBox.value.trim()) return;
-    api('/ref?' + qs({ text: goBox.value })).then(function (r) { goBox.value = ''; goRef(r.ref, r.last); }).catch(function (e2) { note(e2.message); });
+    api('/ref?' + qs({ text: goBox.value })).then(function (r) { goBox.value = ''; goRef(r.ref, r.last); if (S.narrow && S.tab !== 'bible') show('bible'); }).catch(function (e2) { note(e2.message); });
   } }, [goBox, h('button', { type: 'submit', text: 'Go' })]);
   var noteEl = h('div', { class: 'wwbs-note', role: 'status' });
   function note(t) { noteEl.textContent = t || ''; if (t) setTimeout(function () { if (noteEl.textContent === t) noteEl.textContent = ''; }, 6000); }
